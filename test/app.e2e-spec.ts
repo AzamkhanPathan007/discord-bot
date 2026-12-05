@@ -1,4 +1,11 @@
-import { jest, describe, it, expect, beforeEach, afterEach } from "@jest/globals";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	jest,
+} from "@jest/globals";
 import type { INestApplication } from "@nestjs/common";
 import { Test, type TestingModule } from "@nestjs/testing";
 import { Client } from "discord.js";
@@ -29,7 +36,9 @@ describe("AppModule (e2e)", () => {
 		process.env.DISCORD_DEVELOPMENT_GUILD_ID = "123456789012345678";
 
 		const mockClient = {
-			login: jest.fn<() => Promise<string>>().mockResolvedValue("test-discord-token"),
+			login: jest
+				.fn<() => Promise<string>>()
+				.mockResolvedValue("test-discord-token"),
 			destroy: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
 			on: jest.fn().mockReturnThis(),
 			once: jest.fn().mockReturnThis(),
