@@ -24,6 +24,25 @@ describe("BasicsCommands", () => {
 		return new Promise((resolve) => setImmediate(resolve));
 	}
 
+	function getButtonComponents(mockFn: jest.Mock) {
+		const payload = (
+			mockFn.mock.calls[0] as unknown as [
+				{
+					components: Array<{
+						toJSON: () => {
+							components: Array<{
+								custom_id?: string;
+								label?: string;
+								disabled?: boolean;
+							}>;
+						};
+					}>;
+				},
+			]
+		)[0];
+		return payload.components[0].toJSON().components;
+	}
+
 	function createTranslator(locale = "en-US"): TranslationFn {
 		const adapter = new DefaultLocalizationAdapter({
 			fallbackLocale: "en-US",
@@ -92,23 +111,8 @@ describe("BasicsCommands", () => {
 			components: [expect.anything()],
 			withResponse: true,
 		});
-		const replyPayload = (
-			reply.mock.calls[0] as unknown as [
-				{
-					components: Array<{
-						toJSON: () => {
-							components: Array<{
-								custom_id?: string;
-								label?: string;
-								disabled?: boolean;
-							}>;
-						};
-					}>;
-				},
-			]
-		)[0];
 		expect(
-			replyPayload.components[0].toJSON().components.map((c) => ({
+			getButtonComponents(reply).map((c) => ({
 				custom_id: c.custom_id,
 				label: c.label,
 				disabled: c.disabled ?? false,
@@ -191,21 +195,8 @@ describe("BasicsCommands", () => {
 					content: expectedContent,
 					components: [expect.anything()],
 				});
-				const updatePayload = (
-					update.mock.calls[0] as unknown as [
-						{
-							components: Array<{
-								toJSON: () => {
-									components: Array<{ disabled?: boolean }>;
-								};
-							}>;
-						},
-					]
-				)[0];
 				expect(
-					updatePayload.components[0]
-						.toJSON()
-						.components.every((c) => c.disabled === true),
+					getButtonComponents(update).every((c) => c.disabled === true),
 				).toBe(true);
 			} finally {
 				randomSpy.mockRestore();
@@ -254,22 +245,9 @@ describe("BasicsCommands", () => {
 			content: "Time up you didn't selected anything for 15secs!",
 			components: [expect.anything()],
 		});
-		const editPayload = (
-			edit.mock.calls[0] as unknown as [
-				{
-					components: Array<{
-						toJSON: () => {
-							components: Array<{ disabled?: boolean }>;
-						};
-					}>;
-				},
-			]
-		)[0];
-		expect(
-			editPayload.components[0]
-				.toJSON()
-				.components.every((c) => c.disabled === true),
-		).toBe(true);
+		expect(getButtonComponents(edit).every((c) => c.disabled === true)).toBe(
+			true,
+		);
 	});
 
 	it("does not edit reply on end when a selection was collected", async () => {
