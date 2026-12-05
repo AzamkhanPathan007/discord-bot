@@ -6,9 +6,9 @@ import { UserAuditEntity } from "../../schemas/userAudit.js";
 @Injectable()
 export class UserAuditService {
 	constructor(
-    @InjectRepository(UserAuditEntity)
-    private readonly userAuditRepo: Repository<UserAuditEntity>,
-  ) {}
+		@InjectRepository(UserAuditEntity)
+		private readonly userAuditRepo: Repository<UserAuditEntity>,
+	) {}
 
 	saveUserAudit(payload: DeepPartial<UserAuditEntity>) {
 		return this.userAuditRepo.save(payload);

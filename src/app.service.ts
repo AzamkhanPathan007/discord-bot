@@ -6,18 +6,18 @@ import { Context, On, Once } from "necord";
 export class AppService {
 	private readonly logger = new Logger(AppService.name);
 
-	@Once('clientReady')
-  public onReady(@Context() [client]: ContextOf<'clientReady'>) {
-    this.logger.log(`Bot logged in as ${client.user.username}`);
-  }
+	@Once("clientReady")
+	public onReady(@Context() [client]: ContextOf<"clientReady">) {
+		this.logger.log(`Bot logged in as ${client.user.username}`);
+	}
 
-	@On('warn')
-  public onWarn(@Context() [message]: ContextOf<'warn'>) {
-    this.logger.warn(message);
-  }
+	@On("warn")
+	public onWarn(@Context() [message]: ContextOf<"warn">) {
+		this.logger.warn(message);
+	}
 
-	@On('error')
-  public onError(@Context() [message]: ContextOf<'error'>) {
-    this.logger.error(message);
-  }
+	@On("error")
+	public onError(@Context() [message]: ContextOf<"error">) {
+		this.logger.error(message);
+	}
 }
