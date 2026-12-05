@@ -7,17 +7,20 @@ export class AppService {
 	private readonly logger = new Logger(AppService.name);
 
 	@Once("clientReady")
-	public onReady(@Context() [client]: ContextOf<"clientReady">) {
+	public onReady(@Context() context: ContextOf<"clientReady">) {
+		const [client] = context;
 		this.logger.log(`Bot logged in as ${client.user.username}`);
 	}
 
 	@On("warn")
-	public onWarn(@Context() [message]: ContextOf<"warn">) {
+	public onWarn(@Context() context: ContextOf<"warn">) {
+		const [message] = context;
 		this.logger.warn(message);
 	}
 
 	@On("error")
-	public onError(@Context() [message]: ContextOf<"error">) {
+	public onError(@Context() context: ContextOf<"error">) {
+		const [message] = context;
 		this.logger.error(message);
 	}
 }

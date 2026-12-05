@@ -26,6 +26,8 @@ lerna-debug.log*
 # Tests
 /coverage
 /.nyc_output
+/.stryker-tmp
+/reports
 
 # IDEs and editors
 /.idea

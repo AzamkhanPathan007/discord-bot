@@ -4,7 +4,7 @@ import type { SlashCommandContext } from "necord";
 import { Context, SlashCommand } from "necord";
 import { GlobalExceptionFilter } from "../../filters/globalException.filter.js";
 import { rollModalRow } from "../../shared/components/rows.js";
-import type { UserAuditService } from "./basics.service.js";
+import { UserAuditService } from "./basics.service.js";
 
 @UseFilters(GlobalExceptionFilter)
 @Injectable()
@@ -15,7 +15,8 @@ export class BasicsCommands {
 		name: "roll",
 		description: "Command to start the Rock, Paper, Scissors!",
 	})
-	public async onRoll(@Context() [interaction]: SlashCommandContext) {
+	public async onRoll(@Context() context: SlashCommandContext) {
+		const [interaction] = context;
 		const buttonCollector =
 			interaction.channel?.createMessageComponentCollector({
 				componentType: ComponentType.Button,
