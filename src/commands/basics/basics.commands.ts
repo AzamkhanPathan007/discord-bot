@@ -1,15 +1,21 @@
+import {
+	CurrentTranslate,
+	localizationMapByKey,
+	type TranslationFn,
+} from "@necord/localization";
 import { Injectable, UseFilters } from "@nestjs/common";
 import { ComponentType, MessageFlags } from "discord.js";
 import type { SlashCommandContext } from "necord";
 import { Context, SlashCommand } from "necord";
 import { GlobalExceptionFilter } from "../../filters/globalException.filter.js";
-import { rollModalRow } from "../../shared/components/rows.js";
+import type { TranslationKey } from "../../localization/locales/index.js";
+import { createRollActionRow } from "../../shared/components/rows.js";
 import { UserAuditService } from "./basics.service.js";
 
-const ROLL_BUTTON_LABELS: Record<string, string> = {
-	paperBtn: "Paper",
-	scissorBtn: "Scissors",
-	rockBtn: "Rock",
+const ROLL_BUTTON_LABEL_KEYS: Record<string, TranslationKey> = {
+	paperBtn: "components.roll.paper",
+	scissorBtn: "components.roll.scissors",
+	rockBtn: "components.roll.rock",
 };
 
 @UseFilters(GlobalExceptionFilter)
@@ -20,8 +26,13 @@ export class BasicsCommands {
 	@SlashCommand({
 		name: "roll",
 		description: "Command to start the Rock, Paper, Scissors!",
+		nameLocalizations: localizationMapByKey("commands.roll.name"),
+		descriptionLocalizations: localizationMapByKey("commands.roll.description"),
 	})
-	public async onRoll(@Context() context: SlashCommandContext) {
+	public async onRoll(
+		@Context() context: SlashCommandContext,
+		@CurrentTranslate() t: TranslationFn,
+	) {
 		const [interaction] = context;
 		const buttonCollector =
 			interaction.channel?.createMessageComponentCollector({
@@ -33,10 +44,10 @@ export class BasicsCommands {
 			});
 
 		buttonCollector?.on("collect", async (collectorInteraction) => {
-			const label = ROLL_BUTTON_LABELS[collectorInteraction.customId];
-			if (label) {
+			const labelKey = ROLL_BUTTON_LABEL_KEYS[collectorInteraction.customId];
+			if (labelKey) {
 				await collectorInteraction.reply({
-					content: `You selected ${label}`,
+					content: t("commands.roll.selected", { choice: t(labelKey) }),
 					flags: MessageFlags.Ephemeral,
 				});
 			}
@@ -45,13 +56,13 @@ export class BasicsCommands {
 		buttonCollector?.on("end", async (collected) => {
 			if (collected.size === 0)
 				await interaction.followUp({
-					content: "Time up you didn't selected anything for 15secs!",
+					content: t("commands.roll.timeout"),
 				});
 		});
 
 		return await interaction.reply({
-			content: "Please Select a options you have 15secs!",
-			components: [rollModalRow],
+			content: t("commands.roll.prompt"),
+			components: [createRollActionRow(t)],
 		});
 	}
 }

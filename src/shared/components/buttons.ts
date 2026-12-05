@@ -1,16 +1,22 @@
+import type { TranslationFn } from "@necord/localization";
 import { ButtonBuilder, ButtonStyle } from "discord.js";
 
-export const rockButton = new ButtonBuilder()
-	.setCustomId("rockBtn")
-	.setLabel("Rock")
-	.setStyle(ButtonStyle.Primary);
+/** Builds localized Rock, Paper, and Scissors buttons for an RPS Match. */
+export function createRollButtons(t: TranslationFn) {
+	const rockButton = new ButtonBuilder()
+		.setCustomId("rockBtn")
+		.setLabel(t("components.roll.rock"))
+		.setStyle(ButtonStyle.Primary);
 
-export const paperButton = new ButtonBuilder()
-	.setCustomId("paperBtn")
-	.setLabel("Paper")
-	.setStyle(ButtonStyle.Primary);
+	const paperButton = new ButtonBuilder()
+		.setCustomId("paperBtn")
+		.setLabel(t("components.roll.paper"))
+		.setStyle(ButtonStyle.Primary);
 
-export const scissorBtn = new ButtonBuilder()
-	.setCustomId("scissorBtn")
-	.setLabel("Scissors")
-	.setStyle(ButtonStyle.Primary);
+	const scissorButton = new ButtonBuilder()
+		.setCustomId("scissorBtn")
+		.setLabel(t("components.roll.scissors"))
+		.setStyle(ButtonStyle.Primary);
+
+	return { rockButton, paperButton, scissorButton };
+}

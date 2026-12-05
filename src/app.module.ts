@@ -1,3 +1,8 @@
+import {
+	DefaultLocalizationAdapter,
+	GuildResolver,
+	NecordLocalizationModule,
+} from "@necord/localization";
 import { Module } from "@nestjs/common";
 import { ConfigModule, ConfigService } from "@nestjs/config";
 import { APP_FILTER } from "@nestjs/core";
@@ -7,6 +12,7 @@ import { NecordModule } from "necord";
 import { AppService } from "./app.service.js";
 import { BasicsModule } from "./commands/basics/basics.module.js";
 import { GlobalExceptionFilter } from "./filters/globalException.filter.js";
+import { locales } from "./localization/locales/index.js";
 import { UserAuditEntity } from "./schemas/userAudit.js";
 import { getNodeEnvironment } from "./shared/constant/app.constants.js";
 import { databasePath } from "./shared/constant/path.constants.js";
@@ -31,6 +37,13 @@ import type { IEnvironmentVariables } from "./shared/interface/environment.inter
 					}),
 				};
 			},
+		}),
+		NecordLocalizationModule.forRoot({
+			resolvers: GuildResolver,
+			adapter: new DefaultLocalizationAdapter({
+				fallbackLocale: "en-US",
+				locales,
+			}),
 		}),
 		TypeOrmModule.forRoot({
 			type: "better-sqlite3",

@@ -1,11 +1,33 @@
 import { describe, expect, it } from "@jest/globals";
+import {
+	DefaultLocalizationAdapter,
+	type TranslationFn,
+} from "@necord/localization";
 import { ButtonStyle, ComponentType, TextInputStyle } from "discord.js";
-import { paperButton, rockButton, scissorBtn } from "./buttons.js";
+import { locales } from "../../localization/locales/index.js";
+import { createRollButtons } from "./buttons.js";
 import { favColorInput, favHobbiesDescription } from "./inputs.js";
-import { rollModalRow } from "./rows.js";
+import { createRollActionRow } from "./rows.js";
+
+function createTranslator(locale = "en-US"): TranslationFn {
+	const adapter = new DefaultLocalizationAdapter({
+		fallbackLocale: "en-US",
+		locales,
+	});
+	return (key: string, ...args: unknown[]) =>
+		adapter.getTranslation(
+			key,
+			locale,
+			args[0] as Record<string, string> | undefined,
+		);
+}
 
 describe("shared Discord UI components", () => {
-	it("configures rock, paper, and scissors buttons with primary style", () => {
+	it("configures rock, paper, and scissors buttons with localized labels and primary style", () => {
+		const { rockButton, paperButton, scissorButton } = createRollButtons(
+			createTranslator(),
+		);
+
 		expect(rockButton.toJSON()).toMatchObject({
 			custom_id: "rockBtn",
 			label: "Rock",
@@ -16,7 +38,7 @@ describe("shared Discord UI components", () => {
 			label: "Paper",
 			style: ButtonStyle.Primary,
 		});
-		expect(scissorBtn.toJSON()).toMatchObject({
+		expect(scissorButton.toJSON()).toMatchObject({
 			custom_id: "scissorBtn",
 			label: "Scissors",
 			style: ButtonStyle.Primary,
@@ -38,11 +60,18 @@ describe("shared Discord UI components", () => {
 		});
 	});
 
-	it("builds rollModalRow with rock, paper, and scissors buttons in order", () => {
-		const json = rollModalRow.toJSON();
+	it("builds roll action row with localized rock, paper, and scissors buttons in order", () => {
+		const json = createRollActionRow(createTranslator()).toJSON();
 		expect(json.components).toHaveLength(3);
-		expect(json.components.map((c) => "custom_id" in c && c.custom_id)).toEqual(
-			["rockBtn", "paperBtn", "scissorBtn"],
-		);
+		expect(
+			json.components.map((c) => ({
+				custom_id: "custom_id" in c ? c.custom_id : undefined,
+				label: "label" in c ? c.label : undefined,
+			})),
+		).toEqual([
+			{ custom_id: "rockBtn", label: "Rock" },
+			{ custom_id: "paperBtn", label: "Paper" },
+			{ custom_id: "scissorBtn", label: "Scissors" },
+		]);
 	});
 });
