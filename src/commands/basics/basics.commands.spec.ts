@@ -23,6 +23,10 @@ describe("BasicsCommands", () => {
 		commands = moduleRef.get(BasicsCommands);
 	});
 
+	function flushPromises() {
+		return new Promise((resolve) => setImmediate(resolve));
+	}
+
 	function createMockInteraction(withChannel = true) {
 		const collector = new EventEmitter();
 		const createMessageComponentCollector = jest
@@ -125,7 +129,7 @@ describe("BasicsCommands", () => {
 		};
 
 		collector.emit("collect", buttonInteraction);
-		await new Promise((resolve) => setImmediate(resolve));
+		await flushPromises();
 
 		expect(buttonInteraction.reply).not.toHaveBeenCalled();
 	});
@@ -135,7 +139,7 @@ describe("BasicsCommands", () => {
 		await commands.onRoll([interaction as never]);
 
 		collector.emit("end", { size: 0 });
-		await new Promise((resolve) => setImmediate(resolve));
+		await flushPromises();
 
 		expect(followUp).toHaveBeenCalledWith({
 			content: "Time up you didn't selected anything for 15secs!",
@@ -147,7 +151,7 @@ describe("BasicsCommands", () => {
 		await commands.onRoll([interaction as never]);
 
 		collector.emit("end", { size: 1 });
-		await new Promise((resolve) => setImmediate(resolve));
+		await flushPromises();
 
 		expect(followUp).not.toHaveBeenCalled();
 	});
