@@ -35,11 +35,14 @@ import type { IEnvironmentVariables } from "./shared/interface/environment.inter
 				};
 			},
 		}),
-		NecordLocalizationModule.forRoot({
+		NecordLocalizationModule.forRootAsync({
 			resolvers: GuildResolver,
-			adapter: new DefaultLocalizationAdapter({
-				fallbackLocale: "en-US",
-				locales,
+			useFactory: () => ({
+				resolvers: GuildResolver,
+				adapter: new DefaultLocalizationAdapter({
+					fallbackLocale: "en-US",
+					locales,
+				}),
 			}),
 		}),
 		BasicsModule,

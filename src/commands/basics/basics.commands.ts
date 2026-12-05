@@ -9,9 +9,17 @@ import type { SlashCommandContext } from "necord";
 import { Context, SlashCommand } from "necord";
 import { GlobalExceptionFilter } from "../../filters/globalException.filter.js";
 import type { TranslationKey } from "../../localization/locales/index.js";
+import {
+	createRollOutcomeEmbed,
+	createRollPromptEmbed,
+	createRollTimeoutEmbed,
+	type RollEmbedAuthor,
+	type RpsMove,
+	type RpsOutcome,
+} from "../../shared/components/embeds.js";
 import { createRollActionRow } from "../../shared/components/rows.js";
 
-type RpsMove = "rock" | "paper" | "scissors";
+const MATCH_DURATION_MS = 15000;
 
 const RPS_MOVES: readonly RpsMove[] = ["rock", "paper", "scissors"];
 
@@ -21,11 +29,12 @@ const CUSTOM_ID_TO_MOVE: Record<string, RpsMove> = {
 	scissorBtn: "scissors",
 };
 
-const MOVE_LABEL_KEYS: Record<RpsMove, TranslationKey> = {
-	rock: "components.roll.rock",
-	paper: "components.roll.paper",
-	scissors: "components.roll.scissors",
-};
+const MOVE_META: Record<RpsMove, { emoji: string; labelKey: TranslationKey }> =
+	{
+		rock: { emoji: "🪨", labelKey: "components.roll.rock" },
+		paper: { emoji: "📄", labelKey: "components.roll.paper" },
+		scissors: { emoji: "✂️", labelKey: "components.roll.scissors" },
+	};
 
 const BEATS: Record<RpsMove, RpsMove> = {
 	rock: "scissors",
@@ -33,14 +42,26 @@ const BEATS: Record<RpsMove, RpsMove> = {
 	scissors: "paper",
 };
 
-function resolveOutcomeKey(
-	userMove: RpsMove,
-	botMove: RpsMove,
-): TranslationKey {
-	if (userMove === botMove) return "commands.roll.draw";
-	return BEATS[userMove] === botMove
-		? "commands.roll.win"
-		: "commands.roll.loss";
+function resolveOutcome(userMove: RpsMove, botMove: RpsMove): RpsOutcome {
+	if (userMove === botMove) return "draw";
+	return BEATS[userMove] === botMove ? "win" : "loss";
+}
+
+function formatMoveDisplay(t: TranslationFn, move: RpsMove): string {
+	const { emoji, labelKey } = MOVE_META[move];
+	return `${emoji} ${t(labelKey)}`;
+}
+
+function buildAuthor(interaction: SlashCommandContext[0]): RollEmbedAuthor {
+	const name =
+		interaction.user.displayName ??
+		interaction.user.username ??
+		"Discord Member";
+	const iconURL =
+		typeof interaction.user.displayAvatarURL === "function"
+			? interaction.user.displayAvatarURL()
+			: undefined;
+	return iconURL ? { name, iconURL } : { name };
 }
 
 @UseFilters(GlobalExceptionFilter)
@@ -59,8 +80,11 @@ export class BasicsCommands {
 		@CurrentTranslate() t: TranslationFn,
 	) {
 		const [interaction] = context;
+		const author = buildAuthor(interaction);
+		const expiresAtUnix = Math.floor((Date.now() + MATCH_DURATION_MS) / 1000);
+
 		const response = await interaction.reply({
-			content: t("commands.roll.prompt"),
+			embeds: [createRollPromptEmbed(t, author, expiresAtUnix)],
 			components: [createRollActionRow(t)],
 			withResponse: true,
 		});
@@ -71,7 +95,7 @@ export class BasicsCommands {
 			filter: (buttonInteraction) =>
 				buttonInteraction.user.id === interaction.user.id,
 			max: 1,
-			time: 15000,
+			time: MATCH_DURATION_MS,
 		});
 
 		buttonCollector?.on("collect", async (collectorInteraction) => {
@@ -79,14 +103,25 @@ export class BasicsCommands {
 			if (!userMove) return;
 
 			const botMove = RPS_MOVES[Math.floor(Math.random() * RPS_MOVES.length)];
-			const outcomeKey = resolveOutcomeKey(userMove, botMove);
+			const outcome = resolveOutcome(userMove, botMove);
 
 			await collectorInteraction.update({
-				content: t(outcomeKey, {
-					userChoice: t(MOVE_LABEL_KEYS[userMove]),
-					botChoice: t(MOVE_LABEL_KEYS[botMove]),
-				}),
-				components: [createRollActionRow(t, true)],
+				embeds: [
+					createRollOutcomeEmbed(
+						t,
+						author,
+						outcome,
+						formatMoveDisplay(t, userMove),
+						formatMoveDisplay(t, botMove),
+					),
+				],
+				components: [
+					createRollActionRow(t, {
+						disabled: true,
+						selectedMove: userMove,
+						outcome,
+					}),
+				],
 			});
 		});
 
@@ -101,7 +136,7 @@ export class BasicsCommands {
 			if (collected.size === 0) {
 				try {
 					await replyMessage?.edit({
-						content: t("commands.roll.timeout"),
+						embeds: [createRollTimeoutEmbed(t, author)],
 						components: [createRollActionRow(t, true)],
 					});
 				} catch (error) {

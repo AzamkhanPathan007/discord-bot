@@ -1,12 +1,15 @@
 import type { TranslationFn } from "@necord/localization";
 import { ActionRowBuilder, type ButtonBuilder } from "discord.js";
-import { createRollButtons } from "./buttons.js";
+import { createRollButtons, type RollButtonsOptions } from "./buttons.js";
 
 /** Builds an ActionRow containing localized Rock, Paper, and Scissors buttons. */
-export function createRollActionRow(t: TranslationFn, disabled = false) {
+export function createRollActionRow(
+	t: TranslationFn,
+	options: boolean | RollButtonsOptions = false,
+) {
 	const { rockButton, paperButton, scissorButton } = createRollButtons(
 		t,
-		disabled,
+		options,
 	);
 	return new ActionRowBuilder<ButtonBuilder>().addComponents(
 		rockButton,

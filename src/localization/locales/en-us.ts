@@ -1,16 +1,20 @@
 export const enUsLocale = {
 	"commands.roll.name": "roll",
 	"commands.roll.description": "Command to start the Rock, Paper, Scissors!",
-	"commands.roll.prompt": "Please Select a options you have 15secs!",
-	"commands.roll.win":
-		"You chose {{userChoice}}, I chose {{botChoice}}. You win!",
-	"commands.roll.loss":
-		"You chose {{userChoice}}, I chose {{botChoice}}. You lose!",
-	"commands.roll.draw":
-		"You chose {{userChoice}}, I chose {{botChoice}}. It's a draw!",
 	"commands.roll.notYourMatch":
 		"Only the Discord Member who started this RPS Match can pick!",
-	"commands.roll.timeout": "Time up you didn't selected anything for 15secs!",
+	"embeds.roll.title": "Rock, Paper, Scissors",
+	"embeds.roll.prompt": "Choose your move below! Ends <t:{{timestamp}}:R>.",
+	"embeds.roll.promptFooter": "Only you can click these buttons • 15s window",
+	"embeds.roll.outcome.win": "🏆 You Win!",
+	"embeds.roll.outcome.loss": "💀 You Lose!",
+	"embeds.roll.outcome.draw": "🤝 It's a Draw!",
+	"embeds.roll.yourMove": "Your Move",
+	"embeds.roll.botMove": "Bot Move",
+	"embeds.roll.completedFooter": "RPS Match completed",
+	"embeds.roll.timeoutTitle": "⏱️ Time's Up!",
+	"embeds.roll.timeoutDescription": "You didn't pick a move within 15 seconds.",
+	"embeds.roll.expiredFooter": "RPS Match expired",
 	"components.roll.rock": "Rock",
 	"components.roll.paper": "Paper",
 	"components.roll.scissors": "Scissors",
