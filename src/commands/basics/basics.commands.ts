@@ -15,7 +15,7 @@ const ROLL_BUTTON_LABELS: Record<string, string> = {
 @UseFilters(GlobalExceptionFilter)
 @Injectable()
 export class BasicsCommands {
-	constructor(private readonly userAuditService: UserAuditService) {}
+	constructor(readonly _userAuditService: UserAuditService) {}
 
 	@SlashCommand({
 		name: "roll",
