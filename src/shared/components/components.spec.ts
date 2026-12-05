@@ -67,11 +67,16 @@ describe("shared Discord UI components", () => {
 			json.components.map((c) => ({
 				custom_id: "custom_id" in c ? c.custom_id : undefined,
 				label: "label" in c ? c.label : undefined,
+				style: "style" in c ? c.style : undefined,
 			})),
 		).toEqual([
-			{ custom_id: "rockBtn", label: "Rock" },
-			{ custom_id: "paperBtn", label: "Paper" },
-			{ custom_id: "scissorBtn", label: "Scissors" },
+			{ custom_id: "rockBtn", label: "Rock", style: ButtonStyle.Primary },
+			{ custom_id: "paperBtn", label: "Paper", style: ButtonStyle.Primary },
+			{
+				custom_id: "scissorBtn",
+				label: "Scissors",
+				style: ButtonStyle.Primary,
+			},
 		]);
 	});
 });
