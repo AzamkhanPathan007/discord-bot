@@ -9,17 +9,9 @@ import {
 import type { INestApplication } from "@nestjs/common";
 import { Test, type TestingModule } from "@nestjs/testing";
 import { Client } from "discord.js";
-
-jest.unstable_mockModule("../src/shared/constant/path.constants.js", () => ({
-	databasePath: ":memory:",
-	logsPath: ":memory:",
-}));
-
-const { AppModule } = await import("../src/app.module.js");
-const { AppService } = await import("../src/app.service.js");
-const { BasicsCommands } = await import(
-	"../src/commands/basics/basics.commands.js"
-);
+import { AppModule } from "../src/app.module.js";
+import { AppService } from "../src/app.service.js";
+import { BasicsCommands } from "../src/commands/basics/basics.commands.js";
 
 describe("AppModule (e2e)", () => {
 	let app: INestApplication;

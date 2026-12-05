@@ -5,7 +5,8 @@ export const enUsLocale = {
 		"Only the Discord Member who started this RPS Match can pick!",
 	"embeds.roll.title": "Rock, Paper, Scissors",
 	"embeds.roll.prompt": "Choose your move below! Ends <t:{{timestamp}}:R>.",
-	"embeds.roll.promptFooter": "Only you can click these buttons • 15s window",
+	"embeds.roll.promptFooter":
+		"Only you can click these buttons • {{seconds}}s window",
 	"embeds.roll.outcome.win": "🏆 You Win!",
 	"embeds.roll.outcome.loss": "💀 You Lose!",
 	"embeds.roll.outcome.draw": "🤝 It's a Draw!",
@@ -13,7 +14,8 @@ export const enUsLocale = {
 	"embeds.roll.botMove": "Bot Move",
 	"embeds.roll.completedFooter": "RPS Match completed",
 	"embeds.roll.timeoutTitle": "⏱️ Time's Up!",
-	"embeds.roll.timeoutDescription": "You didn't pick a move within 15 seconds.",
+	"embeds.roll.timeoutDescription":
+		"You didn't pick a move within {{seconds}} seconds.",
 	"embeds.roll.expiredFooter": "RPS Match expired",
 	"components.roll.rock": "Rock",
 	"components.roll.paper": "Paper",

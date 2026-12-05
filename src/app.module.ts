@@ -12,31 +12,35 @@ import { AppService } from "./app.service.js";
 import { BasicsModule } from "./commands/basics/basics.module.js";
 import { GlobalExceptionFilter } from "./filters/globalException.filter.js";
 import { locales } from "./localization/locales/index.js";
-import { getNodeEnvironment } from "./shared/constant/app.constants.js";
-import type { IEnvironmentVariables } from "./shared/interface/environment.interface.js";
+import {
+	type IEnvironmentVariables,
+	validateEnvironment,
+} from "./shared/interface/environment.interface.js";
 
 @Module({
 	imports: [
-		ConfigModule.forRoot({ isGlobal: true }),
+		ConfigModule.forRoot({
+			isGlobal: true,
+			validate: validateEnvironment,
+		}),
 		NecordModule.forRootAsync({
 			inject: [ConfigService],
-			useFactory: (configService: ConfigService<IEnvironmentVariables>) => {
-				const isNotProduction =
-					configService.getOrThrow("NODE_ENV") !==
-					getNodeEnvironment().PRODUCTION;
+			useFactory: (
+				configService: ConfigService<IEnvironmentVariables, true>,
+			) => {
+				const devGuildId = configService.get("DISCORD_DEVELOPMENT_GUILD_ID", {
+					infer: true,
+				});
+				const isProduction =
+					configService.get("NODE_ENV", { infer: true }) === "production";
 				return {
-					token: configService.getOrThrow("DISCORD_TOKEN"),
+					token: configService.get("DISCORD_TOKEN", { infer: true }),
 					intents: [IntentsBitField.Flags.Guilds],
-					...(isNotProduction && {
-						development: [
-							configService.getOrThrow("DISCORD_DEVELOPMENT_GUILD_ID"),
-						],
-					}),
+					...(!isProduction && devGuildId && { development: [devGuildId] }),
 				};
 			},
 		}),
 		NecordLocalizationModule.forRootAsync({
-			resolvers: GuildResolver,
 			useFactory: () => ({
 				resolvers: GuildResolver,
 				adapter: new DefaultLocalizationAdapter({

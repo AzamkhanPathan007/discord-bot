@@ -3,14 +3,12 @@ import {
 	localizationMapByKey,
 	type TranslationFn,
 } from "@necord/localization";
-import { Injectable, Logger, UseFilters } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import { ComponentType } from "discord.js";
 import type { SlashCommandContext } from "necord";
 import { Context, SlashCommand } from "necord";
-import { GlobalExceptionFilter } from "../../filters/globalException.filter.js";
 import { RpsMatch } from "./rps-match.js";
 
-@UseFilters(GlobalExceptionFilter)
 @Injectable()
 export class BasicsCommands {
 	private readonly logger = new Logger(BasicsCommands.name);

@@ -73,6 +73,12 @@ const OUTCOME_COLORS: Record<RpsOutcome, number> = {
 	draw: 0xfee75c,
 };
 
+const OUTCOME_TITLE_KEYS: Record<RpsOutcome, TranslationKey> = {
+	win: "embeds.roll.outcome.win",
+	loss: "embeds.roll.outcome.loss",
+	draw: "embeds.roll.outcome.draw",
+};
+
 const OUTCOME_BUTTON_STYLES: Record<RpsOutcome, ButtonStyle> = {
 	win: ButtonStyle.Success,
 	loss: ButtonStyle.Danger,
@@ -98,6 +104,7 @@ function buildAuthor(member: RpsMatchMember): EmbedAuthor {
 export class RpsMatch {
 	public static readonly DURATION_MS = 15000;
 	public readonly durationMs = RpsMatch.DURATION_MS;
+	private readonly durationSeconds = Math.floor(this.durationMs / 1000);
 
 	private readonly ownerId: string;
 	private readonly author: EmbedAuthor;
@@ -128,13 +135,17 @@ export class RpsMatch {
 		const embed = new EmbedBuilder()
 			.setColor(PROMPT_COLOR)
 			.setAuthor(this.author)
-			.setTitle(this.t("embeds.roll.title"))
+			.setTitle(this.translate("embeds.roll.title"))
 			.setDescription(
-				this.t("embeds.roll.prompt", {
+				this.translate("embeds.roll.prompt", {
 					timestamp: String(this.expiresAtUnix),
 				}),
 			)
-			.setFooter({ text: this.t("embeds.roll.promptFooter") });
+			.setFooter({
+				text: this.translate("embeds.roll.promptFooter", {
+					seconds: String(this.durationSeconds),
+				}),
+			});
 
 		return {
 			embeds: [embed],
@@ -161,20 +172,20 @@ export class RpsMatch {
 		const embed = new EmbedBuilder()
 			.setColor(OUTCOME_COLORS[outcome])
 			.setAuthor(this.author)
-			.setTitle(this.t(`embeds.roll.outcome.${outcome}`))
+			.setTitle(this.translate(OUTCOME_TITLE_KEYS[outcome]))
 			.addFields(
 				{
-					name: this.t("embeds.roll.yourMove"),
+					name: this.translate("embeds.roll.yourMove"),
 					value: this.formatMove(userEntry),
 					inline: true,
 				},
 				{
-					name: this.t("embeds.roll.botMove"),
+					name: this.translate("embeds.roll.botMove"),
 					value: this.formatMove(botEntry),
 					inline: true,
 				},
 			)
-			.setFooter({ text: this.t("embeds.roll.completedFooter") });
+			.setFooter({ text: this.translate("embeds.roll.completedFooter") });
 
 		return {
 			embeds: [embed],
@@ -191,7 +202,7 @@ export class RpsMatch {
 	/** Builds the ephemeral warning when another Discord Member clicks a button. */
 	public ignore(): { content: string; flags: MessageFlags.Ephemeral } {
 		return {
-			content: this.t("commands.roll.notYourMatch"),
+			content: this.translate("commands.roll.notYourMatch"),
 			flags: MessageFlags.Ephemeral,
 		};
 	}
@@ -201,9 +212,13 @@ export class RpsMatch {
 		const embed = new EmbedBuilder()
 			.setColor(TIMEOUT_COLOR)
 			.setAuthor(this.author)
-			.setTitle(this.t("embeds.roll.timeoutTitle"))
-			.setDescription(this.t("embeds.roll.timeoutDescription"))
-			.setFooter({ text: this.t("embeds.roll.expiredFooter") });
+			.setTitle(this.translate("embeds.roll.timeoutTitle"))
+			.setDescription(
+				this.translate("embeds.roll.timeoutDescription", {
+					seconds: String(this.durationSeconds),
+				}),
+			)
+			.setFooter({ text: this.translate("embeds.roll.expiredFooter") });
 
 		return {
 			embeds: [embed],
@@ -211,8 +226,15 @@ export class RpsMatch {
 		};
 	}
 
+	private translate(
+		key: TranslationKey,
+		params?: Record<string, string>,
+	): string {
+		return params ? this.t(key, params) : this.t(key);
+	}
+
 	private formatMove(entry: MoveDefinition): string {
-		return `${entry.emoji} ${this.t(entry.labelKey)}`;
+		return `${entry.emoji} ${this.translate(entry.labelKey)}`;
 	}
 
 	private buildActionRow(options: {
@@ -231,7 +253,7 @@ export class RpsMatch {
 
 			return new ButtonBuilder()
 				.setCustomId(entry.customId)
-				.setLabel(this.t(entry.labelKey))
+				.setLabel(this.translate(entry.labelKey))
 				.setEmoji(entry.emoji)
 				.setStyle(style)
 				.setDisabled(options.disabled);
