@@ -6,6 +6,12 @@ import { GlobalExceptionFilter } from "../../filters/globalException.filter.js";
 import { rollModalRow } from "../../shared/components/rows.js";
 import { UserAuditService } from "./basics.service.js";
 
+const ROLL_BUTTON_LABELS: Record<string, string> = {
+	paperBtn: "Paper",
+	scissorBtn: "Scissors",
+	rockBtn: "Rock",
+};
+
 @UseFilters(GlobalExceptionFilter)
 @Injectable()
 export class BasicsCommands {
@@ -27,21 +33,13 @@ export class BasicsCommands {
 			});
 
 		buttonCollector?.on("collect", async (collectorInteraction) => {
-			if (collectorInteraction.customId === "paperBtn")
+			const label = ROLL_BUTTON_LABELS[collectorInteraction.customId];
+			if (label) {
 				await collectorInteraction.reply({
-					content: "You selected Paper",
+					content: `You selected ${label}`,
 					flags: MessageFlags.Ephemeral,
 				});
-			if (collectorInteraction.customId === "scissorBtn")
-				await collectorInteraction.reply({
-					content: "You selected Scissors",
-					flags: MessageFlags.Ephemeral,
-				});
-			if (collectorInteraction.customId === "rockBtn")
-				await collectorInteraction.reply({
-					content: "You selected Rock",
-					flags: MessageFlags.Ephemeral,
-				});
+			}
 		});
 
 		buttonCollector?.on("end", async (collected) => {
