@@ -3,25 +3,50 @@ import {
 	localizationMapByKey,
 	type TranslationFn,
 } from "@necord/localization";
-import { Injectable, UseFilters } from "@nestjs/common";
+import { Injectable, Logger, UseFilters } from "@nestjs/common";
 import { ComponentType, MessageFlags } from "discord.js";
 import type { SlashCommandContext } from "necord";
 import { Context, SlashCommand } from "necord";
 import { GlobalExceptionFilter } from "../../filters/globalException.filter.js";
 import type { TranslationKey } from "../../localization/locales/index.js";
 import { createRollActionRow } from "../../shared/components/rows.js";
-import { UserAuditService } from "./basics.service.js";
 
-const ROLL_BUTTON_LABEL_KEYS: Record<string, TranslationKey> = {
-	paperBtn: "components.roll.paper",
-	scissorBtn: "components.roll.scissors",
-	rockBtn: "components.roll.rock",
+type RpsMove = "rock" | "paper" | "scissors";
+
+const RPS_MOVES: readonly RpsMove[] = ["rock", "paper", "scissors"];
+
+const CUSTOM_ID_TO_MOVE: Record<string, RpsMove> = {
+	rockBtn: "rock",
+	paperBtn: "paper",
+	scissorBtn: "scissors",
 };
+
+const MOVE_LABEL_KEYS: Record<RpsMove, TranslationKey> = {
+	rock: "components.roll.rock",
+	paper: "components.roll.paper",
+	scissors: "components.roll.scissors",
+};
+
+const BEATS: Record<RpsMove, RpsMove> = {
+	rock: "scissors",
+	paper: "rock",
+	scissors: "paper",
+};
+
+function resolveOutcomeKey(
+	userMove: RpsMove,
+	botMove: RpsMove,
+): TranslationKey {
+	if (userMove === botMove) return "commands.roll.draw";
+	return BEATS[userMove] === botMove
+		? "commands.roll.win"
+		: "commands.roll.loss";
+}
 
 @UseFilters(GlobalExceptionFilter)
 @Injectable()
 export class BasicsCommands {
-	constructor(readonly _userAuditService: UserAuditService) {}
+	private readonly logger = new Logger(BasicsCommands.name);
 
 	@SlashCommand({
 		name: "roll",
@@ -34,35 +59,57 @@ export class BasicsCommands {
 		@CurrentTranslate() t: TranslationFn,
 	) {
 		const [interaction] = context;
-		const buttonCollector =
-			interaction.channel?.createMessageComponentCollector({
-				componentType: ComponentType.Button,
-				filter: (buttonInteraction) => {
-					return buttonInteraction.user.id === interaction.user.id;
-				},
-				time: 15000,
-			});
+		const response = await interaction.reply({
+			content: t("commands.roll.prompt"),
+			components: [createRollActionRow(t)],
+			withResponse: true,
+		});
+
+		const replyMessage = response.resource?.message;
+		const buttonCollector = replyMessage?.createMessageComponentCollector({
+			componentType: ComponentType.Button,
+			filter: (buttonInteraction) =>
+				buttonInteraction.user.id === interaction.user.id,
+			max: 1,
+			time: 15000,
+		});
 
 		buttonCollector?.on("collect", async (collectorInteraction) => {
-			const labelKey = ROLL_BUTTON_LABEL_KEYS[collectorInteraction.customId];
-			if (labelKey) {
-				await collectorInteraction.reply({
-					content: t("commands.roll.selected", { choice: t(labelKey) }),
-					flags: MessageFlags.Ephemeral,
-				});
-			}
+			const userMove = CUSTOM_ID_TO_MOVE[collectorInteraction.customId];
+			if (!userMove) return;
+
+			const botMove = RPS_MOVES[Math.floor(Math.random() * RPS_MOVES.length)];
+			const outcomeKey = resolveOutcomeKey(userMove, botMove);
+
+			await collectorInteraction.update({
+				content: t(outcomeKey, {
+					userChoice: t(MOVE_LABEL_KEYS[userMove]),
+					botChoice: t(MOVE_LABEL_KEYS[botMove]),
+				}),
+				components: [createRollActionRow(t, true)],
+			});
+		});
+
+		buttonCollector?.on("ignore", async (ignoredInteraction) => {
+			await ignoredInteraction.reply({
+				content: t("commands.roll.notYourMatch"),
+				flags: MessageFlags.Ephemeral,
+			});
 		});
 
 		buttonCollector?.on("end", async (collected) => {
-			if (collected.size === 0)
-				await interaction.followUp({
-					content: t("commands.roll.timeout"),
-				});
+			if (collected.size === 0) {
+				try {
+					await replyMessage?.edit({
+						content: t("commands.roll.timeout"),
+						components: [createRollActionRow(t, true)],
+					});
+				} catch (error) {
+					this.logger.warn("Failed to edit RPS Match reply on timeout", error);
+				}
+			}
 		});
 
-		return await interaction.reply({
-			content: t("commands.roll.prompt"),
-			components: [createRollActionRow(t)],
-		});
+		return response;
 	}
 }

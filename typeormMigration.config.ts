@@ -1,5 +1,4 @@
 import { DataSource, type DataSourceOptions } from "typeorm";
-import { UserAuditEntity } from "./src/schemas/userAudit.js";
 import {
 	databasePath,
 	migrationsPath,
@@ -8,7 +7,7 @@ import {
 export const dataSourceOptions: DataSourceOptions = {
 	type: "better-sqlite3",
 	database: databasePath,
-	entities: [UserAuditEntity],
+	entities: [],
 	synchronize: false,
 	migrationsTableName: "migrations",
 	migrations: [migrationsPath],

@@ -9,7 +9,6 @@ import {
 import type { INestApplication } from "@nestjs/common";
 import { Test, type TestingModule } from "@nestjs/testing";
 import { Client } from "discord.js";
-import { DataSource } from "typeorm";
 
 jest.unstable_mockModule("../src/shared/constant/path.constants.js", () => ({
 	databasePath: ":memory:",
@@ -21,10 +20,6 @@ const { AppService } = await import("../src/app.service.js");
 const { BasicsCommands } = await import(
 	"../src/commands/basics/basics.commands.js"
 );
-const { UserAuditService } = await import(
-	"../src/commands/basics/basics.service.js"
-);
-const { UserAuditEntity } = await import("../src/schemas/userAudit.js");
 
 describe("AppModule (e2e)", () => {
 	let app: INestApplication;
@@ -77,24 +72,5 @@ describe("AppModule (e2e)", () => {
 	it("boots AppModule with all providers wired", () => {
 		expect(app.get(AppService)).toBeInstanceOf(AppService);
 		expect(app.get(BasicsCommands)).toBeInstanceOf(BasicsCommands);
-		expect(app.get(UserAuditService)).toBeInstanceOf(UserAuditService);
-	});
-
-	it("persists UserAuditEntity via UserAuditService using in-memory SQLite", async () => {
-		const userAuditService = app.get(UserAuditService);
-		const dataSource = app.get(DataSource);
-
-		const saved = await userAuditService.saveUserAudit({
-			userId: "user-123",
-		});
-
-		expect(saved.id).toBeDefined();
-		expect(saved.userId).toBe("user-123");
-
-		const persisted = await dataSource
-			.getRepository(UserAuditEntity)
-			.findOneBy({ id: saved.id });
-		expect(persisted).not.toBeNull();
-		expect(persisted?.userId).toBe("user-123");
 	});
 });
