@@ -24,25 +24,25 @@
 		"migration:revert": "npm run typeorm migration:revert"
 	},
 	"dependencies": {
-		"@nestjs/common": "^11.1.27",
-		"@nestjs/config": "^4.0.4",
-		"@nestjs/core": "^11.1.27",
-		"@nestjs/platform-express": "^11.1.27",
-		"@nestjs/typeorm": "^11.0.3",
-		"@swc/cli": "^0.7.8",
+		"@nestjs/common": "^12.6.3",
+		"@nestjs/config": "^12.1.1",
+		"@nestjs/core": "^12.6.3",
+		"@nestjs/platform-express": "^12.6.3",
+		"@nestjs/typeorm": "^12.0.3",
+		"@swc/cli": "^0.8.0",
 		"@swc/core": "^1.16.30",
 		"better-sqlite3": "^13.2.0",
 		"discord.js": "^14.28.1",
-		"necord": "^6.14.0",
+		"necord": "^7.1.1",
 		"reflect-metadata": "^0.2.2",
 		"rxjs": "^7.8.2",
 		"typeorm": "^1.1.4"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.10",
-		"@nestjs/cli": "^11.0.23",
-		"@nestjs/schematics": "^11.1.0",
-		"@nestjs/testing": "^11.1.27",
+		"@nestjs/cli": "^12.0.15",
+		"@nestjs/schematics": "^12.0.17",
+		"@nestjs/testing": "^12.6.3",
 		"@swc/jest": "^0.2.39",
 		"@types/express": "^5.0.6",
 		"@types/jest": "^30.0.0",
@@ -56,7 +56,7 @@
 		"ts-loader": "^9.6.2",
 		"ts-node": "^10.9.2",
 		"tsconfig-paths": "^4.2.0",
-		"typescript": "^5.9.3"
+		"typescript": "^6.0.2"
 	},
 	"jest": {
 		"moduleFileExtensions": [
