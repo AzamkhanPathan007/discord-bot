@@ -1,23 +1,20 @@
 import { EventEmitter } from "node:events";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import {
+	DefaultLocalizationAdapter,
+	type TranslationFn,
+} from "@necord/localization";
 import { Test } from "@nestjs/testing";
 import { ComponentType, MessageFlags } from "discord.js";
-import { rollModalRow } from "../../shared/components/rows.js";
+import { locales } from "../../localization/locales/index.js";
 import { BasicsCommands } from "./basics.commands.js";
-import { UserAuditService } from "./basics.service.js";
 
 describe("BasicsCommands", () => {
 	let commands: BasicsCommands;
 
 	beforeEach(async () => {
 		const moduleRef = await Test.createTestingModule({
-			providers: [
-				BasicsCommands,
-				{
-					provide: UserAuditService,
-					useValue: { saveUserAudit: jest.fn() },
-				},
-			],
+			providers: [BasicsCommands],
 		}).compile();
 
 		commands = moduleRef.get(BasicsCommands);
@@ -27,21 +24,47 @@ describe("BasicsCommands", () => {
 		return new Promise((resolve) => setImmediate(resolve));
 	}
 
-	function createMockInteraction(withChannel = true) {
+	function createTranslator(locale = "en-US"): TranslationFn {
+		const adapter = new DefaultLocalizationAdapter({
+			fallbackLocale: "en-US",
+			locales,
+		});
+		return (key: string, ...args: unknown[]) =>
+			adapter.getTranslation(
+				key,
+				locale,
+				args[0] as Record<string, string> | undefined,
+			);
+	}
+
+	function createMockInteraction(withMessage = true) {
 		const collector = new EventEmitter();
 		const createMessageComponentCollector = jest
 			.fn()
 			.mockReturnValue(collector);
-		const reply = jest.fn<() => Promise<string>>().mockResolvedValue("replied");
-		const followUp = jest
-			.fn<() => Promise<string>>()
-			.mockResolvedValue("followed-up");
+		const edit = jest
+			.fn<(...args: unknown[]) => Promise<void>>()
+			.mockResolvedValue(undefined);
+		const message = {
+			createMessageComponentCollector,
+			edit,
+		};
+		const replyResponse = {
+			resource: {
+				message: withMessage ? message : null,
+			},
+		};
+		const reply = jest
+			.fn<(...args: unknown[]) => Promise<typeof replyResponse>>()
+			.mockResolvedValue(replyResponse);
 
 		const interaction = {
-			user: { id: "user-1" },
-			channel: withChannel ? { createMessageComponentCollector } : null,
+			user: {
+				id: "user-1",
+				displayName: "AZA",
+				displayAvatarURL: () => "https://cdn.example.com/avatar.png",
+			},
 			reply,
-			followUp,
 		};
 
 		return {
@@ -49,35 +72,48 @@ describe("BasicsCommands", () => {
 			collector,
 			createMessageComponentCollector,
 			reply,
-			followUp,
+			edit,
+			replyResponse,
 		};
 	}
 
-	it("replies with roll prompt and components", async () => {
-		const { interaction, reply, createMessageComponentCollector } =
-			createMockInteraction();
+	it("replies with RpsMatch prompt and attaches a max:1 button collector", async () => {
+		const {
+			interaction,
+			reply,
+			createMessageComponentCollector,
+			replyResponse,
+		} = createMockInteraction();
 
-		const result = await commands.onRoll([interaction as never]);
+		const result = await commands.onRoll(
+			[interaction as never],
+			createTranslator(),
+		);
 
-		expect(result).toBe("replied");
+		expect(result).toBe(replyResponse);
 		expect(reply).toHaveBeenCalledWith({
-			content: "Please Select a options you have 15secs!",
-			components: [rollModalRow],
+			embeds: [expect.anything()],
+			components: [expect.anything()],
+			withResponse: true,
 		});
 		expect(createMessageComponentCollector).toHaveBeenCalledWith(
 			expect.objectContaining({
 				componentType: ComponentType.Button,
+				max: 1,
 				time: 15000,
 			}),
 		);
 	});
 
-	it("handles missing channel gracefully", async () => {
-		const { interaction, reply } = createMockInteraction(false);
+	it("handles missing reply message reference gracefully", async () => {
+		const { interaction, reply, replyResponse } = createMockInteraction(false);
 
-		const result = await commands.onRoll([interaction as never]);
+		const result = await commands.onRoll(
+			[interaction as never],
+			createTranslator(),
+		);
 
-		expect(result).toBe("replied");
+		expect(result).toBe(replyResponse);
 		expect(reply).toHaveBeenCalledTimes(1);
 	});
 
@@ -85,7 +121,7 @@ describe("BasicsCommands", () => {
 		const { interaction, createMessageComponentCollector } =
 			createMockInteraction();
 
-		await commands.onRoll([interaction as never]);
+		await commands.onRoll([interaction as never], createTranslator());
 
 		const options = createMessageComponentCollector.mock.calls[0][0] as {
 			filter: (i: { user: { id: string } }) => boolean;
@@ -94,65 +130,66 @@ describe("BasicsCommands", () => {
 		expect(options.filter({ user: { id: "other-user" } })).toBe(false);
 	});
 
-	it.each([
-		["paperBtn", "You selected Paper"],
-		["scissorBtn", "You selected Scissors"],
-		["rockBtn", "You selected Rock"],
-	])(
-		"replies ephemerally when %s is collected",
-		async (customId, expectedContent) => {
-			const { interaction, collector } = createMockInteraction();
-			await commands.onRoll([interaction as never]);
-
-			const buttonInteraction = {
-				customId,
-				reply: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
-			};
-
-			collector.emit("collect", buttonInteraction);
-			await new Promise((resolve) => setImmediate(resolve));
-
-			expect(buttonInteraction.reply).toHaveBeenCalledWith({
-				content: expectedContent,
-				flags: MessageFlags.Ephemeral,
-			});
-		},
-	);
-
-	it("ignores unknown button customIds on collect", async () => {
+	it("updates interaction on valid move collect and skips unknown customIds", async () => {
 		const { interaction, collector } = createMockInteraction();
-		await commands.onRoll([interaction as never]);
+		await commands.onRoll([interaction as never], createTranslator());
 
-		const buttonInteraction = {
-			customId: "unknownBtn",
-			reply: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
-		};
+		const update = jest
+			.fn<(...args: unknown[]) => Promise<void>>()
+			.mockResolvedValue(undefined);
 
-		collector.emit("collect", buttonInteraction);
+		collector.emit("collect", { customId: "unknownBtn", update });
 		await flushPromises();
+		expect(update).not.toHaveBeenCalled();
 
-		expect(buttonInteraction.reply).not.toHaveBeenCalled();
+		collector.emit("collect", { customId: "rockBtn", update });
+		await flushPromises();
+		expect(update).toHaveBeenCalledWith({
+			embeds: [expect.anything()],
+			components: [expect.anything()],
+		});
 	});
 
-	it("sends timeout followUp when collector ends with zero selections", async () => {
-		const { interaction, collector, followUp } = createMockInteraction();
-		await commands.onRoll([interaction as never]);
+	it("replies ephemerally on ignore", async () => {
+		const { interaction, collector } = createMockInteraction();
+		await commands.onRoll([interaction as never], createTranslator());
+
+		const nonCallerReply = jest
+			.fn<(...args: unknown[]) => Promise<void>>()
+			.mockResolvedValue(undefined);
+		collector.emit("ignore", { reply: nonCallerReply });
+		await flushPromises();
+
+		expect(nonCallerReply).toHaveBeenCalledWith({
+			content: "Only the Discord Member who started this RPS Match can pick!",
+			flags: MessageFlags.Ephemeral,
+		});
+	});
+
+	it("edits reply on timeout when no move was collected, and skips when collected", async () => {
+		const { interaction, collector, edit } = createMockInteraction();
+		await commands.onRoll([interaction as never], createTranslator());
+
+		collector.emit("end", { size: 1 });
+		await flushPromises();
+		expect(edit).not.toHaveBeenCalled();
+
+		collector.emit("end", { size: 0 });
+		await flushPromises();
+		expect(edit).toHaveBeenCalledWith({
+			embeds: [expect.anything()],
+			components: [expect.anything()],
+		});
+	});
+
+	it("handles deleted reply message gracefully when timeout edit rejects", async () => {
+		const { interaction, collector, edit } = createMockInteraction();
+		edit.mockRejectedValueOnce(new Error("Unknown Message"));
+		await commands.onRoll([interaction as never], createTranslator());
 
 		collector.emit("end", { size: 0 });
 		await flushPromises();
 
-		expect(followUp).toHaveBeenCalledWith({
-			content: "Time up you didn't selected anything for 15secs!",
-		});
-	});
-
-	it("does not send timeout followUp when at least one selection was collected", async () => {
-		const { interaction, collector, followUp } = createMockInteraction();
-		await commands.onRoll([interaction as never]);
-
-		collector.emit("end", { size: 1 });
-		await flushPromises();
-
-		expect(followUp).not.toHaveBeenCalled();
+		expect(edit).toHaveBeenCalledTimes(1);
 	});
 });

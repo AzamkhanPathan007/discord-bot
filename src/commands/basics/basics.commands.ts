@@ -1,57 +1,65 @@
-import { Injectable, UseFilters } from "@nestjs/common";
-import { ComponentType, MessageFlags } from "discord.js";
+import {
+	CurrentTranslate,
+	localizationMapByKey,
+	type TranslationFn,
+} from "@necord/localization";
+import { Injectable, Logger } from "@nestjs/common";
+import { ComponentType } from "discord.js";
 import type { SlashCommandContext } from "necord";
 import { Context, SlashCommand } from "necord";
-import { GlobalExceptionFilter } from "../../filters/globalException.filter.js";
-import { rollModalRow } from "../../shared/components/rows.js";
-import { UserAuditService } from "./basics.service.js";
+import { RpsMatch } from "./rps-match.js";
 
-const ROLL_BUTTON_LABELS: Record<string, string> = {
-	paperBtn: "Paper",
-	scissorBtn: "Scissors",
-	rockBtn: "Rock",
-};
-
-@UseFilters(GlobalExceptionFilter)
 @Injectable()
 export class BasicsCommands {
-	constructor(readonly _userAuditService: UserAuditService) {}
+	private readonly logger = new Logger(BasicsCommands.name);
 
 	@SlashCommand({
 		name: "roll",
 		description: "Command to start the Rock, Paper, Scissors!",
+		nameLocalizations: localizationMapByKey("commands.roll.name"),
+		descriptionLocalizations: localizationMapByKey("commands.roll.description"),
 	})
-	public async onRoll(@Context() context: SlashCommandContext) {
+	public async onRoll(
+		@Context() context: SlashCommandContext,
+		@CurrentTranslate() t: TranslationFn,
+	) {
 		const [interaction] = context;
-		const buttonCollector =
-			interaction.channel?.createMessageComponentCollector({
-				componentType: ComponentType.Button,
-				filter: (buttonInteraction) => {
-					return buttonInteraction.user.id === interaction.user.id;
-				},
-				time: 15000,
-			});
+		const match = new RpsMatch({ member: interaction.user, t });
+
+		const response = await interaction.reply({
+			...match.start(),
+			withResponse: true,
+		});
+
+		const replyMessage = response.resource?.message;
+		const buttonCollector = replyMessage?.createMessageComponentCollector({
+			componentType: ComponentType.Button,
+			filter: (buttonInteraction) => match.isOwner(buttonInteraction.user.id),
+			max: 1,
+			time: match.durationMs,
+		});
 
 		buttonCollector?.on("collect", async (collectorInteraction) => {
-			const label = ROLL_BUTTON_LABELS[collectorInteraction.customId];
-			if (label) {
-				await collectorInteraction.reply({
-					content: `You selected ${label}`,
-					flags: MessageFlags.Ephemeral,
-				});
+			const payload = match.resolve(collectorInteraction.customId);
+			if (payload) {
+				await collectorInteraction.update(payload);
 			}
 		});
 
-		buttonCollector?.on("end", async (collected) => {
-			if (collected.size === 0)
-				await interaction.followUp({
-					content: "Time up you didn't selected anything for 15secs!",
-				});
+		buttonCollector?.on("ignore", async (ignoredInteraction) => {
+			await ignoredInteraction.reply(match.ignore());
 		});
 
-		return await interaction.reply({
-			content: "Please Select a options you have 15secs!",
-			components: [rollModalRow],
+		buttonCollector?.on("end", async (collected) => {
+			if (collected.size === 0) {
+				try {
+					await replyMessage?.edit(match.timeout());
+				} catch (error) {
+					this.logger.warn("Failed to edit RPS Match reply on timeout", error);
+				}
+			}
 		});
+
+		return response;
 	}
 }

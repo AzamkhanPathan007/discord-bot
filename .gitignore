@@ -6,6 +6,8 @@
 .vscode
 /database
 .agents
+.claude
+.cursor
 skills-lock.json
 
 #Other files
