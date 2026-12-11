@@ -34,6 +34,9 @@ const { ContractsService } = await import(
 	"../src/contracts/contracts.service.js"
 );
 const { GatherService } = await import("../src/gather/gather.service.js");
+const { InventoryService } = await import(
+	"../src/inventory/inventory.service.js"
+);
 
 describe("AppModule (e2e)", () => {
 	let app: INestApplication;
@@ -346,6 +349,66 @@ describe("AppModule (e2e)", () => {
 			await kysely.db
 				.deleteFrom("users")
 				.where("discord_user_id", "in", memberIds)
+				.execute();
+		}
+	});
+
+	it("learns Blueprints, upgrades Workshop, and atomically claims all ready crafts", async () => {
+		const registration = app.get(UserRegistrationService);
+		const inventoryService = app.get(InventoryService);
+		const craftService = app.get(CraftService);
+		const kysely = app.get(KyselyService);
+		const userId = "e2e_inv_user_1";
+
+		try {
+			await registration.ensureUserRegistered(userId);
+			await Promise.all([
+				kysely.db
+					.updateTable("users")
+					.set({ global_coins: 1200 })
+					.where("discord_user_id", "=", userId)
+					.execute(),
+				kysely.db
+					.insertInto("user_inventory")
+					.values({
+						user_id: userId,
+						item_id: "bp_steel_pickaxe",
+						quantity: 1,
+						tool_durability: null,
+					})
+					.execute(),
+				kysely.db
+					.insertInto("crafting_queue")
+					.values({
+						user_id: userId,
+						recipe_id: "smelt_steel_ingot",
+						quantity: 2,
+						status: "IN_PROGRESS",
+						completes_at: new Date(Date.now() - 1000),
+					})
+					.execute(),
+			]);
+
+			const learned = await inventoryService.useOrLearnItem(
+				userId,
+				"bp_steel_pickaxe",
+			);
+			expect(learned).toEqual({
+				ok: true,
+				kind: "BLUEPRINT",
+				itemName: "Blueprint: Steel Pickaxe",
+			});
+
+			const upgraded = await inventoryService.upgradeWorkshop(userId);
+			expect(upgraded).toEqual({ ok: true, newTier: 2, coinsSpent: 1000 });
+
+			const claimed = await craftService.claimAllReady(userId);
+			expect(claimed).toHaveLength(1);
+			expect(claimed[0]?.outputQty).toBe(2);
+		} finally {
+			await kysely.db
+				.deleteFrom("users")
+				.where("discord_user_id", "=", userId)
 				.execute();
 		}
 	});

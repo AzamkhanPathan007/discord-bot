@@ -371,86 +371,93 @@ export class CraftService {
 				};
 			}
 
-			const recipe = await trx
-				.selectFrom("recipes")
-				.selectAll()
-				.where("id", "=", queueRow.recipe_id)
-				.executeTakeFirstOrThrow();
-
-			const [outputItem, profRow] = await Promise.all([
-				trx
-					.selectFrom("items")
-					.select(["id", "name", "type", "max_durability"])
-					.where("id", "=", recipe.output_item_id)
-					.executeTakeFirstOrThrow(),
-				trx
-					.selectFrom("user_professions")
-					.select(["level", "xp"])
-					.where("user_id", "=", userId)
-					.where("profession", "=", recipe.profession)
-					.forUpdate()
-					.executeTakeFirstOrThrow(),
-			]);
-
-			const totalOutputQty = recipe.output_qty * queueRow.quantity;
-			const xpGained = QUEUED_CRAFT_XP * queueRow.quantity;
-			const nextProf = applyProfessionXp(
-				profRow.level,
-				Number(profRow.xp),
-				xpGained,
-			);
-
-			await Promise.all([
-				trx
-					.updateTable("crafting_queue")
-					.set({ status: "CLAIMED" })
-					.where("id", "=", queueId)
-					.execute(),
-				this.grantOutputItem(trx, userId, outputItem, totalOutputQty),
-				trx
-					.updateTable("user_professions")
-					.set({ level: nextProf.level, xp: nextProf.xp })
-					.where("user_id", "=", userId)
-					.where("profession", "=", recipe.profession)
-					.execute(),
-			]);
-
-			return {
-				ok: true,
-				outputItemName: outputItem.name,
-				outputQty: totalOutputQty,
-				xpGained,
-				profession: recipe.profession,
-				previousLevel: profRow.level,
-				newLevel: nextProf.level,
-			};
+			const reward = await this.claimQueueRowInTrx(trx, userId, queueRow);
+			return { ok: true, ...reward };
 		});
 	}
 
 	public async claimAllReady(userId: string): Promise<CraftRewardSummary[]> {
-		const readyRows = await this.kysely.db
-			.selectFrom("crafting_queue")
-			.select(["id"])
-			.where("user_id", "=", userId)
-			.where("status", "=", "IN_PROGRESS")
-			.where("completes_at", "<=", new Date())
-			.execute();
+		const now = new Date();
+		return this.kysely.transaction(async (trx) => {
+			const readyRows = await trx
+				.selectFrom("crafting_queue")
+				.selectAll()
+				.where("user_id", "=", userId)
+				.where("status", "=", "IN_PROGRESS")
+				.where("completes_at", "<=", now)
+				.orderBy("id", "asc")
+				.forUpdate()
+				.execute();
 
-		const claimed: CraftRewardSummary[] = [];
-		for (const row of readyRows) {
-			const result = await this.claimCraft(userId, String(row.id));
-			if (result.ok) {
-				claimed.push({
-					outputItemName: result.outputItemName,
-					outputQty: result.outputQty,
-					xpGained: result.xpGained,
-					profession: result.profession,
-					previousLevel: result.previousLevel,
-					newLevel: result.newLevel,
-				});
+			const claimed: CraftRewardSummary[] = [];
+			for (const row of readyRows) {
+				claimed.push(await this.claimQueueRowInTrx(trx, userId, row));
 			}
-		}
-		return claimed;
+			return claimed;
+		});
+	}
+
+	private async claimQueueRowInTrx(
+		trx: Transaction<EmbervaleDatabase>,
+		userId: string,
+		queueRow: {
+			id: number | string;
+			recipe_id: string;
+			quantity: number;
+		},
+	): Promise<CraftRewardSummary> {
+		const recipe = await trx
+			.selectFrom("recipes")
+			.selectAll()
+			.where("id", "=", queueRow.recipe_id)
+			.executeTakeFirstOrThrow();
+
+		const [outputItem, profRow] = await Promise.all([
+			trx
+				.selectFrom("items")
+				.select(["id", "name", "type", "max_durability"])
+				.where("id", "=", recipe.output_item_id)
+				.executeTakeFirstOrThrow(),
+			trx
+				.selectFrom("user_professions")
+				.select(["level", "xp"])
+				.where("user_id", "=", userId)
+				.where("profession", "=", recipe.profession)
+				.forUpdate()
+				.executeTakeFirstOrThrow(),
+		]);
+
+		const totalOutputQty = recipe.output_qty * queueRow.quantity;
+		const xpGained = QUEUED_CRAFT_XP * queueRow.quantity;
+		const nextProf = applyProfessionXp(
+			profRow.level,
+			Number(profRow.xp),
+			xpGained,
+		);
+
+		await Promise.all([
+			trx
+				.updateTable("crafting_queue")
+				.set({ status: "CLAIMED" })
+				.where("id", "=", queueRow.id)
+				.execute(),
+			this.grantOutputItem(trx, userId, outputItem, totalOutputQty),
+			trx
+				.updateTable("user_professions")
+				.set({ level: nextProf.level, xp: nextProf.xp })
+				.where("user_id", "=", userId)
+				.where("profession", "=", recipe.profession)
+				.execute(),
+		]);
+
+		return {
+			outputItemName: outputItem.name,
+			outputQty: totalOutputQty,
+			xpGained,
+			profession: recipe.profession,
+			previousLevel: profRow.level,
+			newLevel: nextProf.level,
+		};
 	}
 
 	public async collectWorkshop(userId: string): Promise<WorkshopCollectResult> {

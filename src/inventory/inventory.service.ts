@@ -1,6 +1,10 @@
 import { Injectable } from "@nestjs/common";
+import type { Transaction } from "kysely";
 import { KyselyService } from "../database/kysely.service.js";
-import type { ProfessionName } from "../database/kysely.types.js";
+import type {
+	EmbervaleDatabase,
+	ProfessionName,
+} from "../database/kysely.types.js";
 import {
 	computeLazyStamina,
 	computeWorkshopAccrual,
@@ -431,7 +435,7 @@ export class InventoryService {
 	}
 
 	private async decrementInventory(
-		trx: Parameters<Parameters<KyselyService["transaction"]>[0]>[0],
+		trx: Transaction<EmbervaleDatabase>,
 		userId: string,
 		itemId: string,
 		currentQty: number,

@@ -34,6 +34,11 @@ const TAB_LABELS: Array<{ key: InventoryTab; label: string }> = [
 	{ key: "queue", label: "Queue" },
 ];
 
+function parseInventoryTab(raw: string): InventoryTab {
+	const found = TAB_LABELS.find((t) => t.key === raw);
+	return found ? found.key : "overview";
+}
+
 function buildTabRow(
 	ownerId: string,
 	activeTab: InventoryTab,
@@ -94,9 +99,7 @@ export class InventoryCommands {
 		if (!(await this.ensureOwner(interaction, ownerId))) {
 			return;
 		}
-		const tab = (
-			TAB_LABELS.some((t) => t.key === tabRaw) ? tabRaw : "overview"
-		) as InventoryTab;
+		const tab = parseInventoryTab(tabRaw);
 		const page = Math.max(1, Number(pageRaw) || 1);
 
 		const payload = await this.renderTab(
