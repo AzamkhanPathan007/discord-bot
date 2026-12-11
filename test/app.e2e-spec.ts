@@ -28,6 +28,7 @@ const { RedisService } = await import("../src/redis/redis.service.js");
 const { UserRegistrationService } = await import(
 	"../src/economy/user-registration.service.js"
 );
+const { CraftService } = await import("../src/craft/craft.service.js");
 
 describe("AppModule (e2e)", () => {
 	let app: INestApplication;
@@ -115,6 +116,36 @@ describe("AppModule (e2e)", () => {
 				professions.every((p) => p.level === 1 && Number(p.xp) === 0),
 			).toBe(true);
 			expect(workshop.workshop_tier).toBe(1);
+		} finally {
+			await kysely.db
+				.deleteFrom("users")
+				.where("discord_user_id", "=", testUserId)
+				.execute();
+		}
+	});
+
+	it("collects Workshop passive Coins and Tier-1 Materials up to 24h cap", async () => {
+		const registration = app.get(UserRegistrationService);
+		const craftService = app.get(CraftService);
+		const kysely = app.get(KyselyService);
+		const testUserId = "e2e_ws_999000222";
+
+		try {
+			await registration.ensureUserRegistered(testUserId);
+			const threeHoursAgo = new Date(Date.now() - 3 * 3_600_000);
+			await kysely.db
+				.updateTable("workshops")
+				.set({ last_claimed_at: threeHoursAgo })
+				.where("user_id", "=", testUserId)
+				.execute();
+
+			const result = await craftService.collectWorkshop(testUserId);
+			expect(result.coinsCollected).toBe(45);
+			const totalMaterials = result.materialsCollected.reduce(
+				(sum, m) => sum + m.quantity,
+				0,
+			);
+			expect(totalMaterials).toBe(1);
 		} finally {
 			await kysely.db
 				.deleteFrom("users")

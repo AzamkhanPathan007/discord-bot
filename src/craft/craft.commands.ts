@@ -17,12 +17,20 @@ import {
 } from "necord";
 import { CraftDto } from "./craft.dto.js";
 import { CraftRecipeAutocompleteInterceptor } from "./craft.interceptor.js";
-import { CraftService } from "./craft.service.js";
+import { type CraftRewardSummary, CraftService } from "./craft.service.js";
 
 const CRAFT_ERROR_MESSAGES = new Map<string, string>([
 	["RECIPE_NOT_FOUND", "That Recipe does not exist."],
 	["INVALID_QUANTITY", "Quantity must be between 1 and 25."],
 ]);
+
+function formatXpLine(result: CraftRewardSummary): string {
+	const levelUp =
+		result.newLevel > result.previousLevel
+			? ` 🎉 **Level Up! Lv ${result.newLevel}**`
+			: "";
+	return `**XP**: +${result.xpGained} ${result.profession} XP${levelUp}`;
+}
 
 @Injectable()
 export class CraftCommands {
@@ -62,7 +70,7 @@ export class CraftCommands {
 			const embed = new EmbedBuilder()
 				.setTitle(`⚒️ Crafted ${result.outputQty}x ${result.outputItemName}`)
 				.setDescription(
-					`**Recipe**: ${result.recipeName}\n**XP**: +${result.xpGained} ${result.profession} XP${result.newLevel > result.previousLevel ? ` 🎉 **Level Up! Lv ${result.newLevel}**` : ""}`,
+					`**Recipe**: ${result.recipeName}\n${formatXpLine(result)}`,
 				)
 				.setColor(0x2ecc71);
 
@@ -130,9 +138,7 @@ export class CraftCommands {
 
 		const embed = new EmbedBuilder()
 			.setTitle(`✅ Claimed ${result.outputQty}x ${result.outputItemName}`)
-			.setDescription(
-				`**XP**: +${result.xpGained} ${result.profession} XP${result.newLevel > result.previousLevel ? ` 🎉 **Level Up! Lv ${result.newLevel}**` : ""}`,
-			)
+			.setDescription(formatXpLine(result))
 			.setColor(0x2ecc71);
 
 		const disabledRow = new ActionRowBuilder<ButtonBuilder>().addComponents(

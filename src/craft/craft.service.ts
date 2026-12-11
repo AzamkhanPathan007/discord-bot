@@ -22,25 +22,21 @@ const TIER_1_WORKSHOP_MATERIALS = [
 	"dewcap_mushroom",
 ] as const;
 
-export const WORKSHOP_UPGRADE_COSTS: Record<number, number> = {
-	2: 1_000,
-	3: 3_500,
-	4: 10_000,
-	5: 25_000,
-};
+export interface CraftRewardSummary {
+	outputItemName: string;
+	outputQty: number;
+	xpGained: number;
+	profession: CraftingProfession;
+	previousLevel: number;
+	newLevel: number;
+}
 
 export type StartCraftResult =
-	| {
+	| ({
 			ok: true;
 			instant: true;
 			recipeName: string;
-			outputItemName: string;
-			outputQty: number;
-			xpGained: number;
-			profession: CraftingProfession;
-			previousLevel: number;
-			newLevel: number;
-	  }
+	  } & CraftRewardSummary)
 	| {
 			ok: true;
 			instant: false;
@@ -64,15 +60,7 @@ export type StartCraftResult =
 	  };
 
 export type ClaimCraftResult =
-	| {
-			ok: true;
-			outputItemName: string;
-			outputQty: number;
-			xpGained: number;
-			profession: CraftingProfession;
-			previousLevel: number;
-			newLevel: number;
-	  }
+	| ({ ok: true } & CraftRewardSummary)
 	| {
 			ok: false;
 			reason: "NOT_FOUND" | "NOT_OWNER" | "ALREADY_CLAIMED" | "NOT_READY";
