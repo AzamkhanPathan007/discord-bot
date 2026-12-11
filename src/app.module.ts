@@ -6,12 +6,15 @@ import {
 import { Module } from "@nestjs/common";
 import { ConfigModule, ConfigService } from "@nestjs/config";
 import { APP_FILTER } from "@nestjs/core";
+import { ScheduleModule } from "@nestjs/schedule";
 import { IntentsBitField } from "discord.js";
 import { NecordModule } from "necord";
 import { AppService } from "./app.service.js";
-import { BasicsModule } from "./commands/basics/basics.module.js";
+import { DatabaseModule } from "./database/database.module.js";
+import { EconomyModule } from "./economy/economy.module.js";
 import { GlobalExceptionFilter } from "./filters/globalException.filter.js";
 import { locales } from "./localization/locales/index.js";
+import { RedisModule } from "./redis/redis.module.js";
 import {
 	type IEnvironmentVariables,
 	validateEnvironment,
@@ -23,6 +26,10 @@ import {
 			isGlobal: true,
 			validate: validateEnvironment,
 		}),
+		ScheduleModule.forRoot(),
+		DatabaseModule,
+		RedisModule,
+		EconomyModule,
 		NecordModule.forRootAsync({
 			inject: [ConfigService],
 			useFactory: (
@@ -49,7 +56,6 @@ import {
 				}),
 			}),
 		}),
-		BasicsModule,
 	],
 	providers: [
 		{

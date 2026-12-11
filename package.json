@@ -24,7 +24,8 @@
 		"typeorm": "tsx ./node_modules/typeorm/cli.js -d typeormMigration.config.ts",
 		"migration:generate": "npm run typeorm migration:generate ./database/migrations/InitMigration",
 		"migration:run": "npm run typeorm migration:run",
-		"migration:revert": "npm run typeorm migration:revert"
+		"migration:revert": "npm run typeorm migration:revert",
+		"seed": "tsx src/database/seed/run-seed.ts"
 	},
 	"dependencies": {
 		"@necord/localization": "^5.0.0",
@@ -32,12 +33,15 @@
 		"@nestjs/config": "^12.1.1",
 		"@nestjs/core": "^12.6.3",
 		"@nestjs/platform-express": "^12.6.3",
+		"@nestjs/schedule": "^12.0.4",
 		"@nestjs/typeorm": "^12.0.3",
 		"@swc/cli": "^0.8.0",
 		"@swc/core": "^1.16.30",
-		"better-sqlite3": "^13.2.0",
 		"discord.js": "^14.28.1",
+		"kysely": "^0.29.9",
+		"mysql2": "^3.26.6",
 		"necord": "^7.1.1",
+		"redis": "^6.4.0",
 		"reflect-metadata": "^0.2.2",
 		"rxjs": "^7.8.2",
 		"typeorm": "^1.1.4"
