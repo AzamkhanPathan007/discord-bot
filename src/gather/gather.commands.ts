@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import {
 	ActionRowBuilder,
 	ButtonBuilder,
@@ -21,6 +21,8 @@ import { GatherService, type SoloGatherLootResult } from "./gather.service.js";
 
 export const VEIN_BOARD_SIZE = 9;
 export const VEIN_BOARD_TIMEOUT_MS = 10_000;
+
+type VeinOutcome = "hit" | "miss" | "timeout";
 
 export function buildVeinBoardRows(
 	profession: GatheringProfession,
@@ -52,14 +54,13 @@ export function buildVeinBoardRows(
 function buildResultEmbed(
 	profession: GatheringProfession,
 	loot: SoloGatherLootResult,
-	hitGlowingNode: boolean,
-	timedOut: boolean,
+	outcome: VeinOutcome,
 ): EmbedBuilder {
-	const title = hitGlowingNode
-		? `✨ Glowing ${profession === "MINING" ? "Vein" : "Grove"} Struck! (2x Yield)`
-		: timedOut
-			? "⏱️ Vein Board Timed Out (1x Yield)"
-			: "🪨 Standard Node Gathered (1x Yield)";
+	const titleByOutcome: Record<VeinOutcome, string> = {
+		hit: `✨ Glowing ${profession === "MINING" ? "Vein" : "Grove"} Struck! (2x Yield)`,
+		miss: "🪨 Standard Node Gathered (1x Yield)",
+		timeout: "⏱️ Vein Board Timed Out (1x Yield)",
+	};
 
 	const lines = [
 		`**Loot**: +${loot.quantity}x **${loot.itemName}**`,
@@ -73,13 +74,15 @@ function buildResultEmbed(
 	}
 
 	return new EmbedBuilder()
-		.setTitle(title)
+		.setTitle(titleByOutcome[outcome])
 		.setDescription(lines.join("\n"))
-		.setColor(hitGlowingNode ? 0x2ecc71 : 0x95a5a6);
+		.setColor(outcome === "hit" ? 0x2ecc71 : 0x95a5a6);
 }
 
 @Injectable()
 export class GatherCommands {
+	private readonly logger = new Logger(GatherCommands.name);
+
 	public constructor(private readonly gatherService: GatherService) {}
 
 	@SlashCommand({
@@ -169,34 +172,45 @@ export class GatherCommands {
 			},
 		});
 
-		collector.on("collect", async (btnInteraction: ButtonInteraction) => {
-			const clickedIndex = Number(btnInteraction.customId.split(":")[2]);
-			const hit = clickedIndex === glowingIndex;
-			const loot = await this.gatherService.commitSoloGatherLoot(
-				interaction.user.id,
-				dto.profession,
-				hit,
-			);
+		const resolveOutcome = async (
+			outcome: VeinOutcome,
+			btnInteraction?: ButtonInteraction,
+		): Promise<void> => {
+			try {
+				const loot = await this.gatherService.commitSoloGatherLoot(
+					interaction.user.id,
+					dto.profession,
+					outcome === "hit",
+				);
+				const payload = {
+					embeds: [buildResultEmbed(dto.profession, loot, outcome)],
+					components: buildVeinBoardRows(dto.profession, glowingIndex, true),
+				};
+				if (btnInteraction) {
+					await btnInteraction.update(payload);
+				} else {
+					await message.edit(payload);
+				}
+			} catch (error) {
+				this.logger.error("Failed to resolve Vein Board outcome", error);
+			}
+		};
 
-			await btnInteraction.update({
-				embeds: [buildResultEmbed(dto.profession, loot, hit, false)],
-				components: buildVeinBoardRows(dto.profession, glowingIndex, true),
-			});
+		collector.on("collect", (btnInteraction: ButtonInteraction) => {
+			const rawIndex = btnInteraction.customId.split(":")[2];
+			const clickedIndex = Number(rawIndex);
+			const outcome: VeinOutcome =
+				Number.isInteger(clickedIndex) && clickedIndex === glowingIndex
+					? "hit"
+					: "miss";
+			void resolveOutcome(outcome, btnInteraction);
 		});
 
-		collector.on("end", async (_collected, reason) => {
+		collector.on("end", (_collected, reason) => {
 			if (reason === "limit") {
 				return;
 			}
-			const loot = await this.gatherService.commitSoloGatherLoot(
-				interaction.user.id,
-				dto.profession,
-				false,
-			);
-			await message.edit({
-				embeds: [buildResultEmbed(dto.profession, loot, false, true)],
-				components: buildVeinBoardRows(dto.profession, glowingIndex, true),
-			});
+			void resolveOutcome("timeout");
 		});
 	}
 }

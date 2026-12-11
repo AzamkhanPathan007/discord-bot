@@ -1,6 +1,10 @@
 import { Injectable } from "@nestjs/common";
+import type { Transaction } from "kysely";
 import { KyselyService } from "../database/kysely.service.js";
-import type { GatheringProfession } from "../database/kysely.types.js";
+import type {
+	EmbervaleDatabase,
+	GatheringProfession,
+} from "../database/kysely.types.js";
 import {
 	applyProfessionXp,
 	computeLazyStamina,
@@ -55,63 +59,67 @@ export class GatherService {
 	): Promise<PrepareSoloGatherResult> {
 		await this.registration.ensureUserRegistered(userId);
 
-		const cooldownKey = `cd:gather:${userId}`;
-		const remainingSeconds =
-			await this.redis.getCooldownRemainingSeconds(cooldownKey);
-		if (remainingSeconds > 0) {
-			return { ok: false, reason: "COOLDOWN", remainingSeconds };
+		const lockKey = `lock:gather:${userId}`;
+		const lockToken = await this.redis.acquireLock(lockKey, 5000);
+		if (!lockToken) {
+			return { ok: false, reason: "COOLDOWN", remainingSeconds: 1 };
 		}
 
-		const now = new Date();
-		const staminaResult = await this.kysely.transaction(async (trx) => {
-			const user = await trx
-				.selectFrom("users")
-				.select(["stamina", "stamina_updated_at"])
-				.where("discord_user_id", "=", userId)
-				.forUpdate()
-				.executeTakeFirstOrThrow();
+		try {
+			const cooldownKey = `cd:gather:${userId}`;
+			const remainingSeconds =
+				await this.redis.getCooldownRemainingSeconds(cooldownKey);
+			if (remainingSeconds > 0) {
+				return { ok: false, reason: "COOLDOWN", remainingSeconds };
+			}
 
-			const regen = computeLazyStamina(
-				user.stamina,
-				user.stamina_updated_at,
-				now,
-			);
+			const now = new Date();
+			const staminaResult = await this.kysely.transaction(async (trx) => {
+				const user = await trx
+					.selectFrom("users")
+					.select(["stamina", "stamina_updated_at"])
+					.where("discord_user_id", "=", userId)
+					.forUpdate()
+					.executeTakeFirstOrThrow();
 
-			if (regen.stamina < SOLO_STAMINA_COST) {
+				const regen = computeLazyStamina(
+					user.stamina,
+					user.stamina_updated_at,
+					now,
+				);
+
+				const hasEnough = regen.stamina >= SOLO_STAMINA_COST;
+				const nextStamina = hasEnough
+					? regen.stamina - SOLO_STAMINA_COST
+					: regen.stamina;
+
 				await trx
 					.updateTable("users")
 					.set({
-						stamina: regen.stamina,
+						stamina: nextStamina,
 						stamina_updated_at: regen.updatedAt,
 					})
 					.where("discord_user_id", "=", userId)
 					.execute();
-				return { ok: false as const, stamina: regen.stamina };
+
+				return hasEnough
+					? { ok: true as const, staminaRemaining: nextStamina }
+					: { ok: false as const, stamina: nextStamina };
+			});
+
+			if (!staminaResult.ok) {
+				return {
+					ok: false,
+					reason: "LOW_STAMINA",
+					stamina: staminaResult.stamina,
+				};
 			}
 
-			const nextStamina = regen.stamina - SOLO_STAMINA_COST;
-			await trx
-				.updateTable("users")
-				.set({
-					stamina: nextStamina,
-					stamina_updated_at: regen.updatedAt,
-				})
-				.where("discord_user_id", "=", userId)
-				.execute();
-
-			return { ok: true as const, staminaRemaining: nextStamina };
-		});
-
-		if (!staminaResult.ok) {
-			return {
-				ok: false,
-				reason: "LOW_STAMINA",
-				stamina: staminaResult.stamina,
-			};
+			await this.redis.setCooldown(cooldownKey, GATHER_COOLDOWN_SECONDS);
+			return { ok: true, staminaRemaining: staminaResult.staminaRemaining };
+		} finally {
+			await this.redis.releaseLock(lockKey, lockToken);
 		}
-
-		await this.redis.setCooldown(cooldownKey, GATHER_COOLDOWN_SECONDS);
-		return { ok: true, staminaRemaining: staminaResult.staminaRemaining };
 	}
 
 	public async commitSoloGatherLoot(
@@ -128,33 +136,34 @@ export class GatherService {
 				.forUpdate()
 				.executeTakeFirstOrThrow();
 
-			const lootEntries = await trx
-				.selectFrom("loot_entries")
-				.select(["item_id", "min_qty", "max_qty", "weight"])
-				.where("profession", "=", profession)
-				.where("mode", "=", "SOLO")
-				.where("min_level", "<=", profRow.level)
-				.execute();
-
 			const allowedToolIds = PROFESSION_TOOL_IDS[profession];
-			const ownedTools = await trx
-				.selectFrom("user_inventory")
-				.innerJoin("items", "items.id", "user_inventory.item_id")
-				.select([
-					"user_inventory.item_id",
-					"user_inventory.quantity",
-					"user_inventory.tool_durability",
-					"items.name",
-					"items.tier",
-					"items.max_durability",
-					"items.yield_multiplier",
-				])
-				.where("user_inventory.user_id", "=", userId)
-				.where("user_inventory.item_id", "in", [...allowedToolIds])
-				.where("user_inventory.quantity", ">", 0)
-				.orderBy("items.tier", "desc")
-				.forUpdate()
-				.execute();
+			const [lootEntries, ownedTools] = await Promise.all([
+				trx
+					.selectFrom("loot_entries")
+					.select(["item_id", "min_qty", "max_qty", "weight"])
+					.where("profession", "=", profession)
+					.where("mode", "=", "SOLO")
+					.where("min_level", "<=", profRow.level)
+					.execute(),
+				trx
+					.selectFrom("user_inventory")
+					.innerJoin("items", "items.id", "user_inventory.item_id")
+					.select([
+						"user_inventory.item_id",
+						"user_inventory.quantity",
+						"user_inventory.tool_durability",
+						"items.name",
+						"items.tier",
+						"items.max_durability",
+						"items.yield_multiplier",
+					])
+					.where("user_inventory.user_id", "=", userId)
+					.where("user_inventory.item_id", "in", [...allowedToolIds])
+					.where("user_inventory.quantity", ">", 0)
+					.orderBy("items.tier", "desc")
+					.forUpdate()
+					.execute(),
+			]);
 
 			const activeTool = ownedTools[0] ?? null;
 			const toolMultiplier = activeTool
@@ -177,68 +186,18 @@ export class GatherService {
 				toolMultiplier,
 			);
 
-			const itemInfo = await trx
-				.selectFrom("items")
-				.select(["name"])
-				.where("id", "=", rolled.itemId)
-				.executeTakeFirstOrThrow();
+			const [itemInfo] = await Promise.all([
+				trx
+					.selectFrom("items")
+					.select(["name"])
+					.where("id", "=", rolled.itemId)
+					.executeTakeFirstOrThrow(),
+				this.upsertInventoryItem(trx, userId, rolled.itemId, finalQty),
+			]);
 
-			const existingItem = await trx
-				.selectFrom("user_inventory")
-				.select(["quantity"])
-				.where("user_id", "=", userId)
-				.where("item_id", "=", rolled.itemId)
-				.forUpdate()
-				.executeTakeFirst();
-
-			if (existingItem) {
-				await trx
-					.updateTable("user_inventory")
-					.set({ quantity: existingItem.quantity + finalQty })
-					.where("user_id", "=", userId)
-					.where("item_id", "=", rolled.itemId)
-					.execute();
-			} else {
-				await trx
-					.insertInto("user_inventory")
-					.values({
-						user_id: userId,
-						item_id: rolled.itemId,
-						quantity: finalQty,
-						tool_durability: null,
-					})
-					.execute();
-			}
-
-			let toolBroke = false;
-			if (activeTool && activeTool.max_durability !== null) {
-				const currentDurability =
-					activeTool.tool_durability ?? activeTool.max_durability;
-				const nextDurability = computeNextToolDurability(
-					activeTool.quantity,
-					currentDurability,
-					activeTool.max_durability,
-				);
-				toolBroke = nextDurability.broke;
-
-				if (nextDurability.quantity === 0) {
-					await trx
-						.deleteFrom("user_inventory")
-						.where("user_id", "=", userId)
-						.where("item_id", "=", activeTool.item_id)
-						.execute();
-				} else {
-					await trx
-						.updateTable("user_inventory")
-						.set({
-							quantity: nextDurability.quantity,
-							tool_durability: nextDurability.toolDurability,
-						})
-						.where("user_id", "=", userId)
-						.where("item_id", "=", activeTool.item_id)
-						.execute();
-				}
-			}
+			const toolBroke = activeTool
+				? await this.consumeActiveTool(trx, userId, activeTool)
+				: false;
 
 			const xpGained = hitGlowingNode ? SOLO_XP_HIT : SOLO_XP_MISS;
 			const nextProf = applyProfessionXp(
@@ -268,5 +227,83 @@ export class GatherService {
 				toolBroke,
 			};
 		});
+	}
+
+	private async upsertInventoryItem(
+		trx: Transaction<EmbervaleDatabase>,
+		userId: string,
+		itemId: string,
+		quantity: number,
+	): Promise<void> {
+		const existing = await trx
+			.selectFrom("user_inventory")
+			.select(["quantity"])
+			.where("user_id", "=", userId)
+			.where("item_id", "=", itemId)
+			.forUpdate()
+			.executeTakeFirst();
+
+		if (existing) {
+			await trx
+				.updateTable("user_inventory")
+				.set({ quantity: existing.quantity + quantity })
+				.where("user_id", "=", userId)
+				.where("item_id", "=", itemId)
+				.execute();
+			return;
+		}
+
+		await trx
+			.insertInto("user_inventory")
+			.values({
+				user_id: userId,
+				item_id: itemId,
+				quantity,
+				tool_durability: null,
+			})
+			.execute();
+	}
+
+	private async consumeActiveTool(
+		trx: Transaction<EmbervaleDatabase>,
+		userId: string,
+		activeTool: {
+			item_id: string;
+			quantity: number;
+			tool_durability: number | null;
+			max_durability: number | null;
+		},
+	): Promise<boolean> {
+		if (activeTool.max_durability === null) {
+			return false;
+		}
+
+		const currentDurability =
+			activeTool.tool_durability ?? activeTool.max_durability;
+		const nextDurability = computeNextToolDurability(
+			activeTool.quantity,
+			currentDurability,
+			activeTool.max_durability,
+		);
+
+		if (nextDurability.quantity === 0) {
+			await trx
+				.deleteFrom("user_inventory")
+				.where("user_id", "=", userId)
+				.where("item_id", "=", activeTool.item_id)
+				.execute();
+		} else {
+			await trx
+				.updateTable("user_inventory")
+				.set({
+					quantity: nextDurability.quantity,
+					tool_durability: nextDurability.toolDurability,
+				})
+				.where("user_id", "=", userId)
+				.where("item_id", "=", activeTool.item_id)
+				.execute();
+		}
+
+		return nextDurability.broke;
 	}
 }
