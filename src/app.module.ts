@@ -10,6 +10,7 @@ import { ScheduleModule } from "@nestjs/schedule";
 import { IntentsBitField } from "discord.js";
 import { NecordModule } from "necord";
 import { AppService } from "./app.service.js";
+import { CraftModule } from "./craft/craft.module.js";
 import { DatabaseModule } from "./database/database.module.js";
 import { EconomyModule } from "./economy/economy.module.js";
 import { GlobalExceptionFilter } from "./filters/globalException.filter.js";
@@ -32,6 +33,7 @@ import {
 		RedisModule,
 		EconomyModule,
 		GatherModule,
+		CraftModule,
 		NecordModule.forRootAsync({
 			inject: [ConfigService],
 			useFactory: (
