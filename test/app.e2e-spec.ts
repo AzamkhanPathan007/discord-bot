@@ -33,6 +33,7 @@ const { MarketService } = await import("../src/market/market.service.js");
 const { ContractsService } = await import(
 	"../src/contracts/contracts.service.js"
 );
+const { GatherService } = await import("../src/gather/gather.service.js");
 
 describe("AppModule (e2e)", () => {
 	let app: INestApplication;
@@ -292,6 +293,67 @@ describe("AppModule (e2e)", () => {
 			await kysely.db
 				.deleteFrom("users")
 				.where("discord_user_id", "=", userId)
+				.execute();
+		}
+	});
+
+	it("enforces max-4 Co-Op Expedition lobby in Redis and resolves 2+ party payouts", async () => {
+		const registration = app.get(UserRegistrationService);
+		const gatherService = app.get(GatherService);
+		const kysely = app.get(KyselyService);
+		const lobbyMsgId = `e2e_lobby_${Date.now()}`;
+		const memberIds = [
+			"e2e_coop_1",
+			"e2e_coop_2",
+			"e2e_coop_3",
+			"e2e_coop_4",
+			"e2e_coop_5",
+		];
+
+		try {
+			await Promise.all(
+				memberIds.map((id) => registration.ensureUserRegistered(id)),
+			);
+			const hostPrep = await gatherService.prepareGather(memberIds[0], 15);
+			expect(hostPrep.ok).toBe(true);
+			await gatherService.createExpeditionLobby(lobbyMsgId, memberIds[0]);
+
+			const join2 = await gatherService.joinExpeditionLobby(
+				lobbyMsgId,
+				memberIds[1],
+			);
+			const join3 = await gatherService.joinExpeditionLobby(
+				lobbyMsgId,
+				memberIds[2],
+			);
+			const join4 = await gatherService.joinExpeditionLobby(
+				lobbyMsgId,
+				memberIds[3],
+			);
+			const join5 = await gatherService.joinExpeditionLobby(
+				lobbyMsgId,
+				memberIds[4],
+			);
+
+			expect(join2).toEqual({ ok: true, memberCount: 2 });
+			expect(join3).toEqual({ ok: true, memberCount: 3 });
+			expect(join4).toEqual({ ok: true, memberCount: 4 });
+			expect(join5).toEqual({ ok: false, reason: "FULL" });
+
+			const resolution = await gatherService.resolveExpedition(
+				lobbyMsgId,
+				"MINING",
+				memberIds[0],
+			);
+			expect(resolution.partySize).toBe(4);
+			expect(resolution.partyMultiplier).toBe(1.75);
+			expect(resolution.rareTableUnlocked).toBe(true);
+			expect(resolution.results).toHaveLength(4);
+			expect(resolution.results.every((r) => r.xpGained === 40)).toBe(true);
+		} finally {
+			await kysely.db
+				.deleteFrom("users")
+				.where("discord_user_id", "in", memberIds)
 				.execute();
 		}
 	});

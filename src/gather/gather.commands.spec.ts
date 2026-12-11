@@ -4,7 +4,7 @@ import { Test } from "@nestjs/testing";
 import { ButtonStyle, MessageFlags } from "discord.js";
 import { RedisUnavailableError } from "../redis/redis.service.js";
 import { GatherCommands, VEIN_BOARD_SIZE } from "./gather.commands.js";
-import { GatherService, type SoloGatherLootResult } from "./gather.service.js";
+import { type GatherLootResult, GatherService } from "./gather.service.js";
 
 function flushPromises() {
 	return new Promise((resolve) => setImmediate(resolve));
@@ -13,14 +13,20 @@ function flushPromises() {
 describe("GatherCommands", () => {
 	let commands: GatherCommands;
 	let mockGatherService: {
-		prepareSoloGather: jest.Mock<GatherService["prepareSoloGather"]>;
+		prepareGather: jest.Mock<GatherService["prepareGather"]>;
 		commitSoloGatherLoot: jest.Mock<GatherService["commitSoloGatherLoot"]>;
+		createExpeditionLobby: jest.Mock<GatherService["createExpeditionLobby"]>;
+		joinExpeditionLobby: jest.Mock<GatherService["joinExpeditionLobby"]>;
+		resolveExpedition: jest.Mock<GatherService["resolveExpedition"]>;
 	};
 
 	beforeEach(async () => {
 		mockGatherService = {
-			prepareSoloGather: jest.fn<GatherService["prepareSoloGather"]>(),
+			prepareGather: jest.fn<GatherService["prepareGather"]>(),
 			commitSoloGatherLoot: jest.fn<GatherService["commitSoloGatherLoot"]>(),
+			createExpeditionLobby: jest.fn<GatherService["createExpeditionLobby"]>(),
+			joinExpeditionLobby: jest.fn<GatherService["joinExpeditionLobby"]>(),
+			resolveExpedition: jest.fn<GatherService["resolveExpedition"]>(),
 		};
 
 		const moduleRef = await Test.createTestingModule({
@@ -49,6 +55,7 @@ describe("GatherCommands", () => {
 			.fn<(...args: unknown[]) => Promise<void>>()
 			.mockResolvedValue(undefined);
 		const message = {
+			id: "msg-100",
 			createMessageComponentCollector,
 			edit,
 		};
@@ -74,7 +81,7 @@ describe("GatherCommands", () => {
 	}
 
 	it("fails closed with an ephemeral reply when Redis is unavailable", async () => {
-		mockGatherService.prepareSoloGather.mockRejectedValue(
+		mockGatherService.prepareGather.mockRejectedValue(
 			new RedisUnavailableError(),
 		);
 		const { interaction, reply } = createMockInteraction();
@@ -89,7 +96,7 @@ describe("GatherCommands", () => {
 	});
 
 	it("rejects ephemerally when the User is on gather cooldown or low stamina", async () => {
-		mockGatherService.prepareSoloGather.mockResolvedValue({
+		mockGatherService.prepareGather.mockResolvedValue({
 			ok: false,
 			reason: "COOLDOWN",
 			remainingSeconds: 18,
@@ -107,11 +114,12 @@ describe("GatherCommands", () => {
 	});
 
 	it("renders a 3x3 Vein Board with 1 glowing node, awards 2x on hit, and disables buttons", async () => {
-		mockGatherService.prepareSoloGather.mockResolvedValue({
+		mockGatherService.prepareGather.mockResolvedValue({
 			ok: true,
 			staminaRemaining: 90,
 		});
-		const lootResult: SoloGatherLootResult = {
+		const lootResult: GatherLootResult = {
+			userId: "user-1",
 			itemId: "copper_ore",
 			itemName: "Copper Ore",
 			quantity: 6,
@@ -169,11 +177,12 @@ describe("GatherCommands", () => {
 	});
 
 	it("commits 1x loot and disables buttons when the 10s Vein Board times out", async () => {
-		mockGatherService.prepareSoloGather.mockResolvedValue({
+		mockGatherService.prepareGather.mockResolvedValue({
 			ok: true,
 			staminaRemaining: 90,
 		});
 		mockGatherService.commitSoloGatherLoot.mockResolvedValue({
+			userId: "user-1",
 			itemId: "sunleaf",
 			itemName: "Sunleaf",
 			quantity: 2,
@@ -200,8 +209,8 @@ describe("GatherCommands", () => {
 		expect(edit).toHaveBeenCalledTimes(1);
 	});
 
-	it("blocks non-caller button clicks ephemerally", async () => {
-		mockGatherService.prepareSoloGather.mockResolvedValue({
+	it("blocks non-caller button clicks ephemerally on Solo Vein Board", async () => {
+		mockGatherService.prepareGather.mockResolvedValue({
 			ok: true,
 			staminaRemaining: 90,
 		});
@@ -217,5 +226,91 @@ describe("GatherCommands", () => {
 		expect(otherReply).toHaveBeenCalledWith(
 			expect.objectContaining({ flags: MessageFlags.Ephemeral }),
 		);
+	});
+
+	it("runs 20s Co-Op Expedition lobby, handles join/full, and resolves party payouts", async () => {
+		mockGatherService.prepareGather.mockResolvedValue({
+			ok: true,
+			staminaRemaining: 85,
+		});
+		mockGatherService.createExpeditionLobby.mockResolvedValue(undefined);
+		mockGatherService.joinExpeditionLobby
+			.mockResolvedValueOnce({ ok: true, memberCount: 2 })
+			.mockResolvedValueOnce({ ok: false, reason: "FULL" });
+		mockGatherService.resolveExpedition.mockResolvedValue({
+			partySize: 2,
+			partyMultiplier: 1.25,
+			rareTableUnlocked: true,
+			results: [
+				{
+					userId: "user-1",
+					itemId: "bp_steel_pickaxe",
+					itemName: "Blueprint: Steel Pickaxe",
+					quantity: 1,
+					xpGained: 30,
+					previousLevel: 1,
+					newLevel: 1,
+					toolName: null,
+					toolBroke: false,
+				},
+				{
+					userId: "user-2",
+					itemId: "iron_ore",
+					itemName: "Iron Ore",
+					quantity: 4,
+					xpGained: 30,
+					previousLevel: 1,
+					newLevel: 1,
+					toolName: null,
+					toolBroke: false,
+				},
+			],
+		});
+
+		const { interaction, collector, edit } = createMockInteraction();
+		await commands.onGather([interaction as never], {
+			profession: "MINING",
+			mode: "COOP",
+		});
+
+		expect(mockGatherService.createExpeditionLobby).toHaveBeenCalledWith(
+			"msg-100",
+			"user-1",
+		);
+
+		const joinReply2 = jest.fn();
+		collector.emit("collect", {
+			user: { id: "user-2" },
+			reply: joinReply2,
+		});
+		const joinReply5 = jest.fn();
+		collector.emit("collect", {
+			user: { id: "user-5" },
+			reply: joinReply5,
+		});
+		await flushPromises();
+
+		expect(joinReply2).toHaveBeenCalledWith(
+			expect.objectContaining({
+				content: expect.stringContaining("2/4"),
+				flags: MessageFlags.Ephemeral,
+			}),
+		);
+		expect(joinReply5).toHaveBeenCalledWith(
+			expect.objectContaining({
+				content: expect.stringContaining("full"),
+				flags: MessageFlags.Ephemeral,
+			}),
+		);
+
+		collector.emit("end", new Map(), "time");
+		await flushPromises();
+
+		expect(mockGatherService.resolveExpedition).toHaveBeenCalledWith(
+			"msg-100",
+			"MINING",
+			"user-1",
+		);
+		expect(edit).toHaveBeenCalledTimes(1);
 	});
 });

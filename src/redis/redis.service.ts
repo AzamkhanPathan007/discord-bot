@@ -178,4 +178,15 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
 			this.client.sMembers(fullKey),
 		);
 	}
+
+	public async removeFromLobby(key: string, userId: string): Promise<void> {
+		if (!this.client.isReady) {
+			return;
+		}
+		try {
+			await this.client.sRem(`${REDIS_PREFIX}${key}`, userId);
+		} catch (error) {
+			this.logger.warn(`Failed to remove ${userId} from lobby ${key}`, error);
+		}
+	}
 }
