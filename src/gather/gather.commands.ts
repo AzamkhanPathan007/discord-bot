@@ -301,16 +301,21 @@ export class GatherCommands {
 					btnInteraction.user.id,
 				);
 				if (!joinResult.ok) {
-					const errorByReason: Record<string, string> = {
+					const errorByReason: Record<
+						Extract<
+							Awaited<ReturnType<GatherService["joinExpeditionLobby"]>>,
+							{ ok: false }
+						>["reason"],
+						string
+					> = {
 						ALREADY_JOINED: "You are already in this Expedition!",
 						FULL: "This Expedition lobby is full (4/4)!",
 						EXPIRED: "This Expedition lobby has closed.",
 						COOLDOWN: "⏳ You are on gather cooldown!",
-						LOW_STAMINA: "⚡ You need **15 Stamina** to join an Expedition.",
+						LOW_STAMINA: `⚡ You need **${COOP_STAMINA_COST} Stamina** to join an Expedition.`,
 					};
 					await btnInteraction.reply({
-						content:
-							errorByReason[joinResult.reason] ?? "Unable to join Expedition.",
+						content: errorByReason[joinResult.reason],
 						flags: MessageFlags.Ephemeral,
 					});
 					return;

@@ -168,7 +168,13 @@ export class GatherService {
 			return { ok: false, reason: joinStatus };
 		}
 
-		const prep = await this.prepareGather(userId, COOP_STAMINA_COST);
+		let prep: PrepareGatherResult;
+		try {
+			prep = await this.prepareGather(userId, COOP_STAMINA_COST);
+		} catch (error) {
+			await this.redis.removeFromLobby(lobbyKey, userId);
+			throw error;
+		}
 		if (!prep.ok) {
 			await this.redis.removeFromLobby(lobbyKey, userId);
 			return prep;
@@ -183,18 +189,12 @@ export class GatherService {
 		profession: GatheringProfession,
 		fallbackHostId: string,
 	): Promise<ExpeditionResolution> {
-		let members: string[] = [];
-		try {
-			members = await this.redis.getLobbyMembers(`lobby:${messageId}`);
-		} catch {
-			members = [];
-		}
+		const members = await this.redis.getLobbyMembers(`lobby:${messageId}`);
 		const party = members.length > 0 ? [...members].sort() : [fallbackHostId];
 		const partySize = party.length;
 		const partyMultiplier = 1 + 0.25 * (partySize - 1);
 		const mode: GatherMode = partySize >= 2 ? "COOP" : "SOLO";
-		const xpGained =
-			COOP_BASE_XP + COOP_EXTRA_MEMBER_XP * Math.max(0, partySize - 1);
+		const xpGained = COOP_BASE_XP + COOP_EXTRA_MEMBER_XP * (partySize - 1);
 
 		const results = await this.kysely.transaction(async (trx) => {
 			const settled: GatherLootResult[] = [];

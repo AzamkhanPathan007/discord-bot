@@ -318,27 +318,19 @@ describe("AppModule (e2e)", () => {
 			expect(hostPrep.ok).toBe(true);
 			await gatherService.createExpeditionLobby(lobbyMsgId, memberIds[0]);
 
-			const join2 = await gatherService.joinExpeditionLobby(
-				lobbyMsgId,
-				memberIds[1],
-			);
-			const join3 = await gatherService.joinExpeditionLobby(
-				lobbyMsgId,
-				memberIds[2],
-			);
-			const join4 = await gatherService.joinExpeditionLobby(
-				lobbyMsgId,
-				memberIds[3],
-			);
-			const join5 = await gatherService.joinExpeditionLobby(
-				lobbyMsgId,
-				memberIds[4],
-			);
+			const joinResults = await Promise.all([
+				gatherService.joinExpeditionLobby(lobbyMsgId, memberIds[1]),
+				gatherService.joinExpeditionLobby(lobbyMsgId, memberIds[2]),
+				gatherService.joinExpeditionLobby(lobbyMsgId, memberIds[3]),
+				gatherService.joinExpeditionLobby(lobbyMsgId, memberIds[4]),
+			]);
 
-			expect(join2).toEqual({ ok: true, memberCount: 2 });
-			expect(join3).toEqual({ ok: true, memberCount: 3 });
-			expect(join4).toEqual({ ok: true, memberCount: 4 });
-			expect(join5).toEqual({ ok: false, reason: "FULL" });
+			const joinedCount = joinResults.filter((r) => r.ok).length;
+			const fullCount = joinResults.filter(
+				(r) => !r.ok && r.reason === "FULL",
+			).length;
+			expect(joinedCount).toBe(3);
+			expect(fullCount).toBe(1);
 
 			const resolution = await gatherService.resolveExpedition(
 				lobbyMsgId,
