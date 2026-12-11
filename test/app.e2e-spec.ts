@@ -30,6 +30,9 @@ const { UserRegistrationService } = await import(
 );
 const { CraftService } = await import("../src/craft/craft.service.js");
 const { MarketService } = await import("../src/market/market.service.js");
+const { ContractsService } = await import(
+	"../src/contracts/contracts.service.js"
+);
 
 describe("AppModule (e2e)", () => {
 	let app: INestApplication;
@@ -218,6 +221,77 @@ describe("AppModule (e2e)", () => {
 			await kysely.db
 				.deleteFrom("users")
 				.where("discord_user_id", "in", [sellerId, buyerId])
+				.execute();
+		}
+	});
+
+	it("clamps Co-Op Contract contributions at 100% and pays proportional Coins + Blueprint", async () => {
+		const registration = app.get(UserRegistrationService);
+		const contractsService = app.get(ContractsService);
+		const kysely = app.get(KyselyService);
+		const userId = "e2e_contract_user_1";
+		let insertedContractId: string | null = null;
+
+		try {
+			await registration.ensureUserRegistered(userId);
+			const endsAt = new Date(Date.now() + 3_600_000);
+			const inserted = await kysely.db
+				.insertInto("coop_contracts")
+				.values({
+					title: "E2E Contract Test",
+					target_item_id: "copper_ore",
+					target_qty: 10,
+					current_qty: 0,
+					reward_coin_pool: 1000,
+					reward_blueprint_item_id: "bp_steel_pickaxe",
+					status: "ACTIVE",
+					ends_at: endsAt,
+				})
+				.executeTakeFirstOrThrow();
+			insertedContractId = String(inserted.insertId);
+
+			await kysely.db
+				.insertInto("user_inventory")
+				.values({
+					user_id: userId,
+					item_id: "copper_ore",
+					quantity: 25,
+					tool_durability: null,
+				})
+				.execute();
+
+			const contrib = await contractsService.contribute(
+				userId,
+				insertedContractId,
+				25,
+			);
+			expect(contrib).toEqual({
+				ok: true,
+				contractTitle: "E2E Contract Test",
+				acceptedQty: 10,
+				currentQty: 10,
+				targetQty: 10,
+				completedNow: true,
+			});
+
+			const claimed = await contractsService.claimAllRewards(userId);
+			expect(claimed).toEqual([
+				{
+					title: "E2E Contract Test",
+					coins: 1000,
+					blueprintName: "Blueprint: Steel Pickaxe",
+				},
+			]);
+		} finally {
+			if (insertedContractId) {
+				await kysely.db
+					.deleteFrom("coop_contracts")
+					.where("id", "=", insertedContractId)
+					.execute();
+			}
+			await kysely.db
+				.deleteFrom("users")
+				.where("discord_user_id", "=", userId)
 				.execute();
 		}
 	});

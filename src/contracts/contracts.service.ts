@@ -176,10 +176,12 @@ export class ContractsService implements OnApplicationBootstrap {
 		query: string,
 	): Promise<Array<{ name: string; value: string }>> {
 		const trimmed = query.trim().toLowerCase();
+		const now = new Date();
 		const rows = await this.kysely.db
 			.selectFrom("coop_contracts")
 			.select(["id", "title", "current_qty", "target_qty"])
 			.where("status", "=", "ACTIVE")
+			.where("ends_at", ">", now)
 			.orderBy("id", "asc")
 			.execute();
 
@@ -193,6 +195,7 @@ export class ContractsService implements OnApplicationBootstrap {
 	}
 
 	public async viewContracts(userId: string): Promise<ContractsViewResult> {
+		const now = new Date();
 		const [activeRows, unclaimedRow] = await Promise.all([
 			this.kysely.db
 				.selectFrom("coop_contracts")
@@ -217,6 +220,7 @@ export class ContractsService implements OnApplicationBootstrap {
 					"coop_contracts.ends_at",
 				])
 				.where("coop_contracts.status", "=", "ACTIVE")
+				.where("coop_contracts.ends_at", ">", now)
 				.orderBy("coop_contracts.id", "asc")
 				.execute(),
 			this.kysely.db
@@ -253,6 +257,9 @@ export class ContractsService implements OnApplicationBootstrap {
 		contractId: string,
 		quantity: number,
 	): Promise<ContributeContractResult> {
+		if (!/^\d+$/.test(contractId)) {
+			return { ok: false, reason: "NOT_FOUND" };
+		}
 		await this.registration.ensureUserRegistered(userId);
 
 		return this.kysely.transaction(async (trx) => {
@@ -414,6 +421,7 @@ export class ContractsService implements OnApplicationBootstrap {
 					.select(["user_id"])
 					.where("contract_id", "=", row.contract_id)
 					.orderBy("contributed_qty", "desc")
+					.orderBy("user_id", "asc")
 					.limit(3)
 					.execute();
 
