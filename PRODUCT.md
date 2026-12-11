@@ -4,39 +4,37 @@
 
 ## Platform
 
-web
+discord
 
 ## Users
 
-- **Discord Members**: Players interacting with `/roll` (**RPS Match**) and viewing game outcomes or stats, both inside Discord channels and via companion web views outside Discord.
+- **Users**: Players registered in **Embervale** interacting across Discord servers with a persistent global **Coins** balance, **Stamina**, **Professions**, **Workshops**, **Market Listings**, and **Co-Op Contracts**.
 
 ## Product Purpose
 
-A NestJS + Necord (`discord.js`) Discord bot providing localized, interactive guild commands (currently `/roll` **RPS Match**), with companion web UIs (such as embed previews or game/stats views) to design and extend the experience outside Discord.
+**Embervale** is a NestJS 12 + Necord (`discord.js`) cross-server Discord currency, gathering, crafting, market, and co-op contract game backed by MySQL (TypeORM + Kysely) and Redis.
 
 ## Positioning
 
-Fast, localized Discord interactions with strict lifecycle state management (reply-scoped collectors, disabled post-match controls, non-caller guardrails) and clear visual hierarchy.
+Fast, atomic, cross-server Discord gameplay with Redis-backed cooldowns/lobbies/locks, ACID MySQL transactions, stateless button/select interactions, and `en-US` localization.
 
 ## Operating Context
 
-- Primary runtime: Discord guild channels via slash commands, embeds, and button `ActionRow`s.
-- Companion UI / preview surface: Browser-based web views or embed builders/mockups outside Discord.
+- Primary runtime: Discord guild channels via global slash commands (`/gather`, `/craft`, `/market`, `/contracts`, `/inventory`), message-scoped collectors, and stateless buttons/select menus.
 
 ## Capabilities and Constraints
 
-- **Domain terminology**: Follow `GLOSSARY.md` (**Discord Member**, **RPS Match**).
-- **Discord Embed constraints**: Native Discord `EmbedBuilder` payloads use Discord's fixed layout slots (author, title, description, inline/block fields, footer, thumbnail/image, accent color bar, and up to 5 `ActionRow`s) rather than custom HTML/CSS.
-- **Companion web stack**: Undecided (no web frontend framework or server routes exist in the repo yet).
+- **Domain terminology**: Follow `GLOSSARY.md` (**User**, **Coins**, **Stamina**, **Profession**, **Item**, **Material**, **Tool**, **Consumable**, **Blueprint**, **Recipe**, **Vein Board**, **Expedition**, **Workshop**, **Market Listing**, **Co-Op Contract**).
+- **Discord Embed constraints**: Native Discord `EmbedBuilder` payloads use fixed layout slots and up to 5 `ActionRow`s.
+- **Localization**: `en-US` only.
 
 ## Evidence on Hand
 
-- Implemented NestJS + Necord command flow in `src/commands/basics/basics.commands.ts`, localized button components in `src/shared/components/`, and `en-US` translations in `src/localization/locales/en-us.ts`.
-- Domain definitions in `GLOSSARY.md`.
-- No `DESIGN.md` or web frontend exists yet.
+- Implemented NestJS + Necord modules in `src/database/`, `src/redis/`, `src/economy/`, `src/gather/`, `src/craft/`, `src/market/`, and `src/contracts/`.
+- Domain definitions in `GLOSSARY.md` and player guide in `docs/GAME_GUIDE.md`.
 
 ## Product Principles
 
-1. **Preserve canonical domain language**: Use **Discord Member** and **RPS Match** consistently across copy and UI.
-2. **Respect platform boundaries**: Design Discord embeds within Discord's native component/embed grammar, and use web surfaces for rich interactive previews or out-of-Discord stats/games.
-3. **Clear state transitions**: Always communicate active, resolved, unauthorized, and timed-out states unambiguously.
+1. **Preserve canonical domain language**: Use `GLOSSARY.md` terms consistently across copy and UI.
+2. **Fail-closed fast state**: Protect market trades, lobbies, and cooldowns with Redis locks and atomic MySQL transactions.
+3. **Clear state transitions**: Always communicate cooldowns, timers (`<t:unix:R>`), and caller-only interaction rules unambiguously.
