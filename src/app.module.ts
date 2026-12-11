@@ -16,6 +16,7 @@ import { DatabaseModule } from "./database/database.module.js";
 import { EconomyModule } from "./economy/economy.module.js";
 import { GlobalExceptionFilter } from "./filters/globalException.filter.js";
 import { GatherModule } from "./gather/gather.module.js";
+import { HelpModule } from "./help/help.module.js";
 import { InventoryModule } from "./inventory/inventory.module.js";
 import { locales } from "./localization/locales/index.js";
 import { MarketModule } from "./market/market.module.js";
@@ -40,6 +41,7 @@ import {
 		MarketModule,
 		ContractsModule,
 		InventoryModule,
+		HelpModule,
 		NecordModule.forRootAsync({
 			inject: [ConfigService],
 			useFactory: (
