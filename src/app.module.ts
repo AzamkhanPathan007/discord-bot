@@ -13,6 +13,7 @@ import { AppService } from "./app.service.js";
 import { DatabaseModule } from "./database/database.module.js";
 import { EconomyModule } from "./economy/economy.module.js";
 import { GlobalExceptionFilter } from "./filters/globalException.filter.js";
+import { GatherModule } from "./gather/gather.module.js";
 import { locales } from "./localization/locales/index.js";
 import { RedisModule } from "./redis/redis.module.js";
 import {
@@ -30,6 +31,7 @@ import {
 		DatabaseModule,
 		RedisModule,
 		EconomyModule,
+		GatherModule,
 		NecordModule.forRootAsync({
 			inject: [ConfigService],
 			useFactory: (
