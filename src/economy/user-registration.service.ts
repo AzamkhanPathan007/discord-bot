@@ -41,28 +41,29 @@ export class UserRegistrationService {
 				})
 				.execute();
 
-			await trx
-				.insertInto("user_professions")
-				.ignore()
-				.values(
-					ALL_PROFESSIONS.map((profession) => ({
+			await Promise.all([
+				trx
+					.insertInto("user_professions")
+					.ignore()
+					.values(
+						ALL_PROFESSIONS.map((profession) => ({
+							user_id: discordUserId,
+							profession,
+							level: 1,
+							xp: 0,
+						})),
+					)
+					.execute(),
+				trx
+					.insertInto("workshops")
+					.ignore()
+					.values({
 						user_id: discordUserId,
-						profession,
-						level: 1,
-						xp: 0,
-					})),
-				)
-				.execute();
-
-			await trx
-				.insertInto("workshops")
-				.ignore()
-				.values({
-					user_id: discordUserId,
-					workshop_tier: STARTING_WORKSHOP_TIER,
-					last_claimed_at: now,
-				})
-				.execute();
+						workshop_tier: STARTING_WORKSHOP_TIER,
+						last_claimed_at: now,
+					})
+					.execute(),
+			]);
 		});
 	}
 }

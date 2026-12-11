@@ -12,8 +12,9 @@ function isDeadlockError(error: unknown): boolean {
 	if (typeof error !== "object" || error === null) {
 		return false;
 	}
-	const record = error as { errno?: unknown; code?: unknown };
-	return record.errno === DEADLOCK_ERRNO || record.code === "ER_LOCK_DEADLOCK";
+	const errno = "errno" in error ? error.errno : undefined;
+	const code = "code" in error ? error.code : undefined;
+	return errno === DEADLOCK_ERRNO || code === "ER_LOCK_DEADLOCK";
 }
 
 @Injectable()

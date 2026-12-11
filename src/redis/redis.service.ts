@@ -12,8 +12,11 @@ import type { IEnvironmentVariables } from "../shared/interface/environment.inte
 export const REDIS_PREFIX = "embervale:";
 
 export class RedisUnavailableError extends Error {
-	public constructor(message = "Redis is temporarily unavailable.") {
-		super(message);
+	public constructor(
+		message = "Redis is temporarily unavailable.",
+		options?: ErrorOptions,
+	) {
+		super(message, options);
 		this.name = "RedisUnavailableError";
 	}
 }
@@ -40,6 +43,12 @@ return 1
 `;
 
 export type LobbyJoinResult = "JOINED" | "ALREADY_JOINED" | "EXPIRED" | "FULL";
+
+const LOBBY_JOIN_CODES = new Map<number, LobbyJoinResult>([
+	[1, "JOINED"],
+	[0, "ALREADY_JOINED"],
+	[-2, "FULL"],
+]);
 
 @Injectable()
 export class RedisService implements OnModuleInit, OnModuleDestroy {
@@ -80,43 +89,44 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
 		}
 	}
 
-	private assertReady(): void {
+	private async executeWithPrefix<T>(
+		key: string,
+		operation: (fullKey: string) => Promise<T>,
+	): Promise<T> {
 		if (!this.client.isReady) {
 			throw new RedisUnavailableError();
+		}
+		try {
+			return await operation(`${REDIS_PREFIX}${key}`);
+		} catch (error) {
+			throw new RedisUnavailableError("Redis operation failed.", {
+				cause: error,
+			});
 		}
 	}
 
 	public async getCooldownRemainingSeconds(key: string): Promise<number> {
-		this.assertReady();
-		try {
-			const ttl = await this.client.ttl(`${REDIS_PREFIX}${key}`);
+		return this.executeWithPrefix(key, async (fullKey) => {
+			const ttl = await this.client.ttl(fullKey);
 			return Math.max(ttl, 0);
-		} catch {
-			throw new RedisUnavailableError();
-		}
+		});
 	}
 
 	public async setCooldown(key: string, ttlSeconds: number): Promise<void> {
-		this.assertReady();
-		try {
-			await this.client.set(`${REDIS_PREFIX}${key}`, "1", { EX: ttlSeconds });
-		} catch {
-			throw new RedisUnavailableError();
-		}
+		await this.executeWithPrefix(key, async (fullKey) => {
+			await this.client.set(fullKey, "1", { EX: ttlSeconds });
+		});
 	}
 
 	public async acquireLock(key: string, ttlMs: number): Promise<string | null> {
-		this.assertReady();
 		const token = randomUUID();
-		try {
-			const result = await this.client.set(`${REDIS_PREFIX}${key}`, token, {
+		return this.executeWithPrefix(key, async (fullKey) => {
+			const result = await this.client.set(fullKey, token, {
 				NX: true,
 				PX: ttlMs,
 			});
 			return result === "OK" ? token : null;
-		} catch {
-			throw new RedisUnavailableError();
-		}
+		});
 	}
 
 	public async releaseLock(key: string, token: string): Promise<void> {
@@ -138,14 +148,13 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
 		hostUserId: string,
 		ttlSeconds: number,
 	): Promise<void> {
-		this.assertReady();
-		const fullKey = `${REDIS_PREFIX}${key}`;
-		try {
-			await this.client.sAdd(fullKey, hostUserId);
-			await this.client.expire(fullKey, ttlSeconds);
-		} catch {
-			throw new RedisUnavailableError();
-		}
+		await this.executeWithPrefix(key, async (fullKey) => {
+			await this.client
+				.multi()
+				.sAdd(fullKey, hostUserId)
+				.expire(fullKey, ttlSeconds)
+				.exec();
+		});
 	}
 
 	public async joinLobby(
@@ -153,29 +162,20 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
 		userId: string,
 		maxMembers: number,
 	): Promise<LobbyJoinResult> {
-		this.assertReady();
-		try {
+		return this.executeWithPrefix(key, async (fullKey) => {
 			const code = Number(
 				await this.client.eval(JOIN_LOBBY_LUA, {
-					keys: [`${REDIS_PREFIX}${key}`],
+					keys: [fullKey],
 					arguments: [userId, String(maxMembers)],
 				}),
 			);
-			if (code === 1) return "JOINED";
-			if (code === 0) return "ALREADY_JOINED";
-			if (code === -2) return "FULL";
-			return "EXPIRED";
-		} catch {
-			throw new RedisUnavailableError();
-		}
+			return LOBBY_JOIN_CODES.get(code) ?? "EXPIRED";
+		});
 	}
 
 	public async getLobbyMembers(key: string): Promise<string[]> {
-		this.assertReady();
-		try {
-			return await this.client.sMembers(`${REDIS_PREFIX}${key}`);
-		} catch {
-			throw new RedisUnavailableError();
-		}
+		return this.executeWithPrefix(key, async (fullKey) =>
+			this.client.sMembers(fullKey),
+		);
 	}
 }

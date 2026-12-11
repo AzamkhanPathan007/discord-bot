@@ -1,19 +1,22 @@
 import { join } from "node:path";
 import { DataSource, type DataSourceOptions } from "typeorm";
+import { validateEnvironment } from "./src/shared/interface/environment.interface.js";
 
 try {
 	process.loadEnvFile?.();
 } catch {
-	// .env may not exist in CI or when env vars are injected directly
+	// .env may not exist when env vars are injected directly
 }
+
+const env = validateEnvironment(process.env);
 
 export const dataSourceOptions: DataSourceOptions = {
 	type: "mysql",
-	host: process.env.MYSQL_HOST ?? "127.0.0.1",
-	port: Number(process.env.MYSQL_PORT ?? 3306),
-	username: process.env.MYSQL_USER ?? "root",
-	password: process.env.MYSQL_PASSWORD ?? "",
-	database: process.env.MYSQL_DATABASE ?? "embervale",
+	host: env.MYSQL_HOST,
+	port: env.MYSQL_PORT,
+	username: env.MYSQL_USER,
+	password: env.MYSQL_PASSWORD,
+	database: env.MYSQL_DATABASE,
 	charset: "utf8mb4",
 	entities: [
 		join(

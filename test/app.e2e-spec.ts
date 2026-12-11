@@ -14,15 +14,9 @@ const originalEnv = { ...process.env };
 
 function setTestEnv() {
 	process.env.NODE_ENV = "test";
-	process.env.DISCORD_TOKEN = "test-discord-token";
-	process.env.DISCORD_DEVELOPMENT_GUILD_ID = "123456789012345678";
-	process.env.MYSQL_HOST = process.env.MYSQL_HOST ?? "127.0.0.1";
-	process.env.MYSQL_PORT = process.env.MYSQL_PORT ?? "3306";
-	process.env.MYSQL_USER = process.env.MYSQL_USER ?? "root";
-	process.env.MYSQL_PASSWORD = process.env.MYSQL_PASSWORD ?? "azam@123";
-	process.env.MYSQL_DATABASE = process.env.MYSQL_DATABASE ?? "embervale";
-	process.env.REDIS_HOST = process.env.REDIS_HOST ?? "127.0.0.1";
-	process.env.REDIS_PORT = process.env.REDIS_PORT ?? "6379";
+	process.env.DISCORD_TOKEN = process.env.DISCORD_TOKEN ?? "test-discord-token";
+	process.env.DISCORD_DEVELOPMENT_GUILD_ID =
+		process.env.DISCORD_DEVELOPMENT_GUILD_ID ?? "123456789012345678";
 }
 
 setTestEnv();

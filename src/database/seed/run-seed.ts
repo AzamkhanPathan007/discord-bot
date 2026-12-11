@@ -1,6 +1,8 @@
 import { ConfigService } from "@nestjs/config";
-import type { IEnvironmentVariables } from "../../shared/interface/environment.interface.js";
-import { validateEnvironment } from "../../shared/interface/environment.interface.js";
+import {
+	type IEnvironmentVariables,
+	validateEnvironment,
+} from "../../shared/interface/environment.interface.js";
 import { KyselyService } from "../kysely.service.js";
 import { CatalogSeederService } from "./catalog.seeder.js";
 
@@ -13,7 +15,7 @@ try {
 const env = validateEnvironment(process.env);
 const configService = new ConfigService<IEnvironmentVariables, true>(env);
 const kysely = new KyselyService(configService);
-const seeder = new CatalogSeederService(kysely, configService);
+const seeder = new CatalogSeederService(kysely);
 
 try {
 	await seeder.seedAll();
