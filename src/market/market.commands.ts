@@ -30,6 +30,17 @@ import {
 	MarketService,
 } from "./market.service.js";
 
+const VALID_ITEM_TYPES = new Set<ItemType>([
+	"MATERIAL",
+	"TOOL",
+	"CONSUMABLE",
+	"BLUEPRINT",
+]);
+
+function parseItemType(raw: string): ItemType | undefined {
+	return VALID_ITEM_TYPES.has(raw as ItemType) ? (raw as ItemType) : undefined;
+}
+
 const MarketCommandGroup = createCommandGroupDecorator({
 	name: "market",
 	description: "Global Player Order Book for buying and selling Items.",
@@ -269,7 +280,7 @@ export class MarketCommands {
 	): Promise<void> {
 		const [interaction] = context;
 		const itemId = itemStr === "all" ? undefined : itemStr;
-		const type = typeStr === "all" ? undefined : (typeStr as ItemType);
+		const type = typeStr === "all" ? undefined : parseItemType(typeStr);
 		const page = Math.max(1, Number(pageStr) || 1);
 
 		const result = await this.marketService.browseListings({

@@ -29,6 +29,7 @@ const { UserRegistrationService } = await import(
 	"../src/economy/user-registration.service.js"
 );
 const { CraftService } = await import("../src/craft/craft.service.js");
+const { MarketService } = await import("../src/market/market.service.js");
 
 describe("AppModule (e2e)", () => {
 	let app: INestApplication;
@@ -150,6 +151,73 @@ describe("AppModule (e2e)", () => {
 			await kysely.db
 				.deleteFrom("users")
 				.where("discord_user_id", "=", testUserId)
+				.execute();
+		}
+	});
+
+	it("settles a Market Listing with Redis lock contention check and 5% tax sink", async () => {
+		const registration = app.get(UserRegistrationService);
+		const marketService = app.get(MarketService);
+		const redis = app.get(RedisService);
+		const kysely = app.get(KyselyService);
+		const sellerId = "e2e_mkt_seller_1";
+		const buyerId = "e2e_mkt_buyer_2";
+
+		try {
+			await Promise.all([
+				registration.ensureUserRegistered(sellerId),
+				registration.ensureUserRegistered(buyerId),
+			]);
+			await kysely.db
+				.insertInto("user_inventory")
+				.values({
+					user_id: sellerId,
+					item_id: "copper_ore",
+					quantity: 5,
+					tool_durability: null,
+				})
+				.execute();
+
+			const created = await marketService.createListing(
+				sellerId,
+				"copper_ore",
+				5,
+				20,
+			);
+			expect(created.ok).toBe(true);
+			if (!created.ok) return;
+
+			const heldToken = await redis.acquireLock(
+				`lock:market:${created.listingId}`,
+				5000,
+			);
+			expect(heldToken).not.toBeNull();
+			const contended = await marketService.buyListing(
+				buyerId,
+				created.listingId,
+			);
+			expect(contended).toEqual({ ok: false, reason: "LOCKED" });
+			if (heldToken) {
+				await redis.releaseLock(`lock:market:${created.listingId}`, heldToken);
+			}
+
+			const settled = await marketService.buyListing(
+				buyerId,
+				created.listingId,
+			);
+			expect(settled).toEqual({
+				ok: true,
+				listingId: created.listingId,
+				itemName: "Copper Ore",
+				qty: 5,
+				totalPrice: 100,
+				tax: 5,
+				sellerPayout: 95,
+			});
+		} finally {
+			await kysely.db
+				.deleteFrom("users")
+				.where("discord_user_id", "in", [sellerId, buyerId])
 				.execute();
 		}
 	});

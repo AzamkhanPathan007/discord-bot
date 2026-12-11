@@ -127,45 +127,45 @@ export class MarketService {
 			baseQuery = baseQuery.where("items.type", "=", filters.type);
 		}
 
-		const [countRow, rows] = await Promise.all([
-			baseQuery
-				.select((eb) => eb.fn.countAll<number>().as("total"))
-				.executeTakeFirstOrThrow(),
-			baseQuery
-				.select([
-					"market_listings.id",
-					"market_listings.seller_id",
-					"market_listings.item_id",
-					"market_listings.qty",
-					"market_listings.unit_price",
-					"market_listings.expires_at",
-					"items.name as item_name",
-					"items.type as item_type",
-				])
-				.orderBy("market_listings.unit_price", "asc")
-				.orderBy("market_listings.created_at", "asc")
-				.limit(MARKET_PAGE_SIZE)
-				.offset((page - 1) * MARKET_PAGE_SIZE)
-				.execute(),
-		]);
+		const countRow = await baseQuery
+			.select((eb) => eb.fn.countAll<number>().as("total"))
+			.executeTakeFirstOrThrow();
 
 		const totalPages = Math.max(
 			1,
 			Math.ceil(Number(countRow.total) / MARKET_PAGE_SIZE),
 		);
+		const clampedPage = Math.min(page, totalPages);
+
+		const rows = await baseQuery
+			.select([
+				"market_listings.id",
+				"market_listings.seller_id",
+				"market_listings.item_id",
+				"market_listings.qty",
+				"market_listings.unit_price",
+				"market_listings.expires_at",
+				"items.name as item_name",
+				"items.type as item_type",
+			])
+			.orderBy("market_listings.unit_price", "asc")
+			.orderBy("market_listings.created_at", "asc")
+			.limit(MARKET_PAGE_SIZE)
+			.offset((clampedPage - 1) * MARKET_PAGE_SIZE)
+			.execute();
 
 		return {
-			listings: rows.map((r) => ({
-				id: String(r.id),
-				sellerId: r.seller_id,
-				itemId: r.item_id,
-				itemName: r.item_name,
-				itemType: r.item_type,
-				qty: r.qty,
-				unitPrice: Number(r.unit_price),
-				expiresAt: r.expires_at,
+			listings: rows.map((row) => ({
+				id: String(row.id),
+				sellerId: row.seller_id,
+				itemId: row.item_id,
+				itemName: row.item_name,
+				itemType: row.item_type,
+				qty: row.qty,
+				unitPrice: Number(row.unit_price),
+				expiresAt: row.expires_at,
 			})),
-			page: Math.min(page, totalPages),
+			page: clampedPage,
 			totalPages,
 		};
 	}
@@ -181,6 +181,13 @@ export class MarketService {
 		const expiresAt = new Date(now.getTime() + LISTING_DURATION_MS);
 
 		return this.kysely.transaction(async (trx) => {
+			await trx
+				.selectFrom("users")
+				.select(["discord_user_id"])
+				.where("discord_user_id", "=", userId)
+				.forUpdate()
+				.executeTakeFirstOrThrow();
+
 			const [item, openCountRow, invRow] = await Promise.all([
 				trx
 					.selectFrom("items")
