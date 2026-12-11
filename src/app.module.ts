@@ -16,6 +16,7 @@ import { EconomyModule } from "./economy/economy.module.js";
 import { GlobalExceptionFilter } from "./filters/globalException.filter.js";
 import { GatherModule } from "./gather/gather.module.js";
 import { locales } from "./localization/locales/index.js";
+import { MarketModule } from "./market/market.module.js";
 import { RedisModule } from "./redis/redis.module.js";
 import {
 	type IEnvironmentVariables,
@@ -34,6 +35,7 @@ import {
 		EconomyModule,
 		GatherModule,
 		CraftModule,
+		MarketModule,
 		NecordModule.forRootAsync({
 			inject: [ConfigService],
 			useFactory: (
