@@ -427,6 +427,32 @@ export class CraftService {
 		});
 	}
 
+	public async claimAllReady(userId: string): Promise<CraftRewardSummary[]> {
+		const readyRows = await this.kysely.db
+			.selectFrom("crafting_queue")
+			.select(["id"])
+			.where("user_id", "=", userId)
+			.where("status", "=", "IN_PROGRESS")
+			.where("completes_at", "<=", new Date())
+			.execute();
+
+		const claimed: CraftRewardSummary[] = [];
+		for (const row of readyRows) {
+			const result = await this.claimCraft(userId, String(row.id));
+			if (result.ok) {
+				claimed.push({
+					outputItemName: result.outputItemName,
+					outputQty: result.outputQty,
+					xpGained: result.xpGained,
+					profession: result.profession,
+					previousLevel: result.previousLevel,
+					newLevel: result.newLevel,
+				});
+			}
+		}
+		return claimed;
+	}
+
 	public async collectWorkshop(userId: string): Promise<WorkshopCollectResult> {
 		await this.registration.ensureUserRegistered(userId);
 		const now = new Date();
