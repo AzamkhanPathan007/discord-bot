@@ -5,22 +5,18 @@ import type {
 	CraftingProfession,
 	EmbervaleDatabase,
 } from "../database/kysely.types.js";
-import {
-	applyProfessionXp,
-	computeWorkshopAccrual,
-} from "../economy/economy-math.js";
+import { applyProfessionXp } from "../economy/economy-math.js";
 import { UserRegistrationService } from "../economy/user-registration.service.js";
+import {
+	INSTANT_CRAFT_XP,
+	isValidCraftQuantity,
+	MAX_CRAFT_QUANTITY,
+	QUEUED_CRAFT_XP,
+	validateCraftStart,
+} from "./craft-rules.js";
+import { grantInventoryItem } from "./inventory-grant.js";
 
-export const MAX_CRAFT_QUANTITY = 25;
-export const INSTANT_CRAFT_XP = 15;
-export const QUEUED_CRAFT_XP = 25;
-
-const TIER_1_WORKSHOP_MATERIALS = [
-	"copper_ore",
-	"coal",
-	"sunleaf",
-	"dewcap_mushroom",
-] as const;
+export { INSTANT_CRAFT_XP, MAX_CRAFT_QUANTITY, QUEUED_CRAFT_XP };
 
 export interface CraftRewardSummary {
 	outputItemName: string;
@@ -67,12 +63,6 @@ export type ClaimCraftResult =
 			completesAt?: Date;
 	  };
 
-export interface WorkshopCollectResult {
-	coinsCollected: number;
-	materialsCollected: Array<{ itemId: string; name: string; quantity: number }>;
-	workshopTier: number;
-}
-
 @Injectable()
 export class CraftService {
 	public constructor(
@@ -110,11 +100,7 @@ export class CraftService {
 		recipeId: string,
 		quantity: number,
 	): Promise<StartCraftResult> {
-		if (
-			!Number.isInteger(quantity) ||
-			quantity < 1 ||
-			quantity > MAX_CRAFT_QUANTITY
-		) {
+		if (!isValidCraftQuantity(quantity)) {
 			return { ok: false, reason: "INVALID_QUANTITY" };
 		}
 
@@ -182,45 +168,7 @@ export class CraftService {
 						: Promise.resolve(undefined),
 				]);
 
-			if (profRow.level < recipe.required_level) {
-				return {
-					ok: false,
-					reason: "LEVEL_TOO_LOW",
-					detail: `Requires **${recipe.profession} Lv ${recipe.required_level}** (you are Lv ${profRow.level}).`,
-				};
-			}
-
-			if (recipe.requires_blueprint_id && !blueprintRow) {
-				return {
-					ok: false,
-					reason: "BLUEPRINT_LOCKED",
-					detail:
-						"You haven't learned the required **Blueprint** for this Recipe yet.",
-				};
-			}
-
-			const totalFee = Number(recipe.coin_fee) * quantity;
 			const currentCoins = Number(user.global_coins);
-			if (currentCoins < totalFee) {
-				return {
-					ok: false,
-					reason: "INSUFFICIENT_COINS",
-					detail: `Need **${totalFee} Coins** (you have **${currentCoins}**).`,
-				};
-			}
-
-			const maxSlots = 2 + workshop.workshop_tier;
-			if (
-				recipe.craft_duration_seconds > 0 &&
-				activeQueueRows.length >= maxSlots
-			) {
-				return {
-					ok: false,
-					reason: "QUEUE_FULL",
-					detail: `Crafting queue full (**${activeQueueRows.length}/${maxSlots}** slots). Upgrade your **Workshop** or claim finished crafts.`,
-				};
-			}
-
 			const ingredientIds = ingredients.map((i) => i.item_id);
 			const inventoryRows =
 				ingredientIds.length > 0
@@ -237,21 +185,31 @@ export class CraftService {
 			const qtyByItem = new Map(
 				inventoryRows.map((row) => [row.item_id, row.quantity]),
 			);
-			const missing: string[] = [];
-			for (const ing of ingredients) {
-				const needed = ing.quantity * quantity;
-				const owned = qtyByItem.get(ing.item_id) ?? 0;
-				if (owned < needed) {
-					missing.push(`${ing.name} (${owned}/${needed})`);
-				}
+			const validation = validateCraftStart({
+				recipe: {
+					profession: recipe.profession,
+					requiredLevel: recipe.required_level,
+					requiresBlueprintId: recipe.requires_blueprint_id,
+					coinFee: Number(recipe.coin_fee),
+					craftDurationSeconds: recipe.craft_duration_seconds,
+				},
+				quantity,
+				professionLevel: profRow.level,
+				hasBlueprint: Boolean(blueprintRow),
+				currentCoins,
+				workshopTier: workshop.workshop_tier,
+				activeQueueCount: activeQueueRows.length,
+				ingredients: ingredients.map((ing) => ({
+					itemId: ing.item_id,
+					name: ing.name,
+					quantityPerCraft: ing.quantity,
+					ownedQuantity: qtyByItem.get(ing.item_id) ?? 0,
+				})),
+			});
+			if (!validation.ok) {
+				return validation;
 			}
-			if (missing.length > 0) {
-				return {
-					ok: false,
-					reason: "INSUFFICIENT_MATERIALS",
-					detail: `Missing **Materials**: ${missing.join(", ")}`,
-				};
-			}
+			const { totalFee } = validation;
 
 			await Promise.all([
 				trx
@@ -294,7 +252,7 @@ export class CraftService {
 				);
 
 				await Promise.all([
-					this.grantOutputItem(trx, userId, outputItem, totalOutputQty),
+					grantInventoryItem(trx, userId, outputItem, totalOutputQty),
 					trx
 						.updateTable("user_professions")
 						.set({ level: nextProf.level, xp: nextProf.xp })
@@ -441,7 +399,7 @@ export class CraftService {
 				.set({ status: "CLAIMED" })
 				.where("id", "=", queueRow.id)
 				.execute(),
-			this.grantOutputItem(trx, userId, outputItem, totalOutputQty),
+			grantInventoryItem(trx, userId, outputItem, totalOutputQty),
 			trx
 				.updateTable("user_professions")
 				.set({ level: nextProf.level, xp: nextProf.xp })
@@ -458,134 +416,5 @@ export class CraftService {
 			previousLevel: profRow.level,
 			newLevel: nextProf.level,
 		};
-	}
-
-	public async collectWorkshop(userId: string): Promise<WorkshopCollectResult> {
-		await this.registration.ensureUserRegistered(userId);
-		const now = new Date();
-
-		return this.kysely.transaction(async (trx) => {
-			const [user, workshop] = await Promise.all([
-				trx
-					.selectFrom("users")
-					.select(["global_coins"])
-					.where("discord_user_id", "=", userId)
-					.forUpdate()
-					.executeTakeFirstOrThrow(),
-				trx
-					.selectFrom("workshops")
-					.select(["workshop_tier", "last_claimed_at"])
-					.where("user_id", "=", userId)
-					.forUpdate()
-					.executeTakeFirstOrThrow(),
-			]);
-
-			const accrual = computeWorkshopAccrual(
-				workshop.workshop_tier,
-				workshop.last_claimed_at,
-				now,
-			);
-
-			if (accrual.coins === 0 && accrual.materialRolls === 0) {
-				return {
-					coinsCollected: 0,
-					materialsCollected: [],
-					workshopTier: workshop.workshop_tier,
-				};
-			}
-
-			const countsByItem = new Map<string, number>();
-			for (let i = 0; i < accrual.materialRolls; i++) {
-				const itemId =
-					TIER_1_WORKSHOP_MATERIALS[
-						Math.floor(Math.random() * TIER_1_WORKSHOP_MATERIALS.length)
-					];
-				countsByItem.set(itemId, (countsByItem.get(itemId) ?? 0) + 1);
-			}
-
-			const rolledIds = [...countsByItem.keys()].sort();
-			const itemRows =
-				rolledIds.length > 0
-					? await trx
-							.selectFrom("items")
-							.select(["id", "name", "type", "max_durability"])
-							.where("id", "in", rolledIds)
-							.execute()
-					: [];
-
-			await Promise.all([
-				trx
-					.updateTable("users")
-					.set({ global_coins: Number(user.global_coins) + accrual.coins })
-					.where("discord_user_id", "=", userId)
-					.execute(),
-				trx
-					.updateTable("workshops")
-					.set({ last_claimed_at: now })
-					.where("user_id", "=", userId)
-					.execute(),
-				...itemRows.map((item) =>
-					this.grantOutputItem(
-						trx,
-						userId,
-						item,
-						countsByItem.get(item.id) ?? 0,
-					),
-				),
-			]);
-
-			return {
-				coinsCollected: accrual.coins,
-				materialsCollected: itemRows.map((item) => ({
-					itemId: item.id,
-					name: item.name,
-					quantity: countsByItem.get(item.id) ?? 0,
-				})),
-				workshopTier: workshop.workshop_tier,
-			};
-		});
-	}
-
-	private async grantOutputItem(
-		trx: Transaction<EmbervaleDatabase>,
-		userId: string,
-		item: { id: string; type: string; max_durability: number | null },
-		quantity: number,
-	): Promise<void> {
-		if (quantity <= 0) {
-			return;
-		}
-		const existing = await trx
-			.selectFrom("user_inventory")
-			.select(["quantity", "tool_durability"])
-			.where("user_id", "=", userId)
-			.where("item_id", "=", item.id)
-			.forUpdate()
-			.executeTakeFirst();
-
-		if (existing) {
-			await trx
-				.updateTable("user_inventory")
-				.set({
-					quantity: existing.quantity + quantity,
-					tool_durability:
-						existing.tool_durability ??
-						(item.type === "TOOL" ? item.max_durability : null),
-				})
-				.where("user_id", "=", userId)
-				.where("item_id", "=", item.id)
-				.execute();
-			return;
-		}
-
-		await trx
-			.insertInto("user_inventory")
-			.values({
-				user_id: userId,
-				item_id: item.id,
-				quantity,
-				tool_durability: item.type === "TOOL" ? item.max_durability : null,
-			})
-			.execute();
 	}
 }

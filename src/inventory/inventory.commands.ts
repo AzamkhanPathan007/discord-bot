@@ -20,6 +20,7 @@ import {
 	type StringSelectContext,
 } from "necord";
 import { CraftService } from "../craft/craft.service.js";
+import { WorkshopService } from "../craft/workshop.service.js";
 import { MAX_STAMINA } from "../economy/economy-math.js";
 import { InventoryDto } from "./inventory.dto.js";
 import { InventoryService, MAX_WORKSHOP_TIER } from "./inventory.service.js";
@@ -63,6 +64,7 @@ export class InventoryCommands {
 	public constructor(
 		private readonly inventoryService: InventoryService,
 		private readonly craftService: CraftService,
+		private readonly workshopService: WorkshopService,
 	) {}
 
 	@SlashCommand({
@@ -171,7 +173,7 @@ export class InventoryCommands {
 			return;
 		}
 
-		const collected = await this.craftService.collectWorkshop(ownerId);
+		const collected = await this.workshopService.collectWorkshop(ownerId);
 		const payload = await this.renderTab(
 			ownerId,
 			interaction.user.displayName,

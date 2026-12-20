@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { Test } from "@nestjs/testing";
 import { MessageFlags } from "discord.js";
 import { CraftService } from "../craft/craft.service.js";
+import { WorkshopService } from "../craft/workshop.service.js";
 import { InventoryCommands } from "./inventory.commands.js";
 import {
 	type InventoryOverview,
@@ -39,8 +40,10 @@ describe("InventoryCommands", () => {
 		upgradeWorkshop: jest.Mock<InventoryService["upgradeWorkshop"]>;
 	};
 	let mockCraftService: {
-		collectWorkshop: jest.Mock<CraftService["collectWorkshop"]>;
 		claimAllReady: jest.Mock<CraftService["claimAllReady"]>;
+	};
+	let mockWorkshopService: {
+		collectWorkshop: jest.Mock<WorkshopService["collectWorkshop"]>;
 	};
 
 	beforeEach(async () => {
@@ -57,8 +60,10 @@ describe("InventoryCommands", () => {
 			upgradeWorkshop: jest.fn<InventoryService["upgradeWorkshop"]>(),
 		};
 		mockCraftService = {
-			collectWorkshop: jest.fn<CraftService["collectWorkshop"]>(),
 			claimAllReady: jest.fn<CraftService["claimAllReady"]>(),
+		};
+		mockWorkshopService = {
+			collectWorkshop: jest.fn<WorkshopService["collectWorkshop"]>(),
 		};
 
 		const moduleRef = await Test.createTestingModule({
@@ -66,6 +71,7 @@ describe("InventoryCommands", () => {
 				InventoryCommands,
 				{ provide: InventoryService, useValue: mockInventoryService },
 				{ provide: CraftService, useValue: mockCraftService },
+				{ provide: WorkshopService, useValue: mockWorkshopService },
 			],
 		}).compile();
 
@@ -175,7 +181,7 @@ describe("InventoryCommands", () => {
 			} as never,
 		] as const;
 
-		mockCraftService.collectWorkshop.mockResolvedValue({
+		mockWorkshopService.collectWorkshop.mockResolvedValue({
 			coinsCollected: 30,
 			materialsCollected: [{ itemId: "coal", name: "Coal", quantity: 1 }],
 			workshopTier: 1,

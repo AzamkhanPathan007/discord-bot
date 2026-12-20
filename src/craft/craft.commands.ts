@@ -18,10 +18,11 @@ import {
 import { CraftDto } from "./craft.dto.js";
 import { CraftRecipeAutocompleteInterceptor } from "./craft.interceptor.js";
 import { type CraftRewardSummary, CraftService } from "./craft.service.js";
+import { MAX_CRAFT_QUANTITY } from "./craft-rules.js";
 
 const CRAFT_ERROR_MESSAGES = new Map<string, string>([
 	["RECIPE_NOT_FOUND", "That Recipe does not exist."],
-	["INVALID_QUANTITY", "Quantity must be between 1 and 25."],
+	["INVALID_QUANTITY", `Quantity must be between 1 and ${MAX_CRAFT_QUANTITY}.`],
 ]);
 
 function formatXpLine(result: CraftRewardSummary): string {
