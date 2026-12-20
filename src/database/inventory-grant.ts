@@ -1,5 +1,5 @@
 import type { Transaction } from "kysely";
-import type { EmbervaleDatabase } from "../database/kysely.types.js";
+import type { EmbervaleDatabase } from "./kysely.types.js";
 
 export interface GrantableItem {
 	id: string;

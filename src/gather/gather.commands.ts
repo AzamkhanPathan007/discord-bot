@@ -15,6 +15,7 @@ import {
 	type SlashCommandContext,
 } from "necord";
 import type { GatheringProfession } from "../database/kysely.types.js";
+import { MAX_STAMINA } from "../economy/economy-math.js";
 import { RedisUnavailableError } from "../redis/redis.service.js";
 import { GatherDto } from "./gather.dto.js";
 import {
@@ -137,7 +138,7 @@ export class GatherCommands {
 			const message =
 				prep.reason === "COOLDOWN"
 					? `⏳ You are on gather cooldown! Try again in **${prep.remainingSeconds}s**.`
-					: `⚡ Not enough **Stamina** (${prep.stamina}/100). This mode costs **${staminaCost} Stamina**.`;
+					: `⚡ Not enough **Stamina** (${prep.stamina}/${MAX_STAMINA}). This mode costs **${staminaCost} Stamina**.`;
 			await interaction.reply({
 				content: message,
 				flags: MessageFlags.Ephemeral,
@@ -172,7 +173,7 @@ export class GatherCommands {
 					: "🌿 Solo Foraging Grove Board",
 			)
 			.setDescription(
-				`Strike the **✨ glowing node** for **2x yield** before <t:${deadlineTs}:R>!\nRemaining Stamina: **${staminaRemaining}/100**`,
+				`Strike the **✨ glowing node** for **2x yield** before <t:${deadlineTs}:R>!\nRemaining Stamina: **${staminaRemaining}/${MAX_STAMINA}**`,
 			)
 			.setColor(0xf1c40f);
 
@@ -256,7 +257,7 @@ export class GatherCommands {
 				`🧭 Co-Op ${profession} Expedition Lobby (1/${EXPEDITION_MAX_MEMBERS})`,
 			)
 			.setDescription(
-				`Host: <@${interaction.user.id}>\nClick **Join Expedition** within <t:${deadlineTs}:R> (**15 Stamina**).\n• **+25% yield** per extra party member\n• **2+ Users** unlock **Rare Blueprint Drops**!`,
+				`Host: <@${interaction.user.id}>\nClick **Join Expedition** within <t:${deadlineTs}:R> (**${COOP_STAMINA_COST} Stamina**).\n• **+25% yield** per extra party member\n• **2+ Users** unlock **Rare Blueprint Drops**!`,
 			)
 			.setColor(0x3498db);
 
@@ -309,7 +310,7 @@ export class GatherCommands {
 						string
 					> = {
 						ALREADY_JOINED: "You are already in this Expedition!",
-						FULL: "This Expedition lobby is full (4/4)!",
+						FULL: `This Expedition lobby is full (${EXPEDITION_MAX_MEMBERS}/${EXPEDITION_MAX_MEMBERS})!`,
 						EXPIRED: "This Expedition lobby has closed.",
 						COOLDOWN: "⏳ You are on gather cooldown!",
 						LOW_STAMINA: `⚡ You need **${COOP_STAMINA_COST} Stamina** to join an Expedition.`,

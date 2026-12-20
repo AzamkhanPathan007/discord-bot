@@ -1,8 +1,8 @@
 import { Injectable } from "@nestjs/common";
+import { grantInventoryItem } from "../database/inventory-grant.js";
 import { KyselyService } from "../database/kysely.service.js";
 import { computeWorkshopAccrual } from "../economy/economy-math.js";
 import { UserRegistrationService } from "../economy/user-registration.service.js";
-import { grantInventoryItem } from "./inventory-grant.js";
 
 const TIER_1_WORKSHOP_MATERIALS = [
 	"copper_ore",

@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import type { Transaction } from "kysely";
+import { grantInventoryItem } from "../database/inventory-grant.js";
 import { KyselyService } from "../database/kysely.service.js";
 import type {
 	CraftingProfession,
@@ -14,7 +15,6 @@ import {
 	QUEUED_CRAFT_XP,
 	validateCraftStart,
 } from "./craft-rules.js";
-import { grantInventoryItem } from "./inventory-grant.js";
 
 export { INSTANT_CRAFT_XP, MAX_CRAFT_QUANTITY, QUEUED_CRAFT_XP };
 

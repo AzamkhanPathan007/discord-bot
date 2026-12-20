@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import type { Transaction } from "kysely";
+import { grantInventoryItem } from "../database/inventory-grant.js";
 import { KyselyService } from "../database/kysely.service.js";
 import type {
 	EmbervaleDatabase,
@@ -13,27 +14,33 @@ import {
 import { UserRegistrationService } from "../economy/user-registration.service.js";
 import { type LobbyJoinResult, RedisService } from "../redis/redis.service.js";
 import {
+	COOP_BASE_XP,
+	COOP_EXTRA_MEMBER_XP,
+	COOP_STAMINA_COST,
+	computeExpeditionScaling,
 	computeGatherQuantity,
 	computeNextToolDurability,
+	computeSoloGatherParams,
+	EXPEDITION_LOBBY_TTL_SECONDS,
+	EXPEDITION_MAX_MEMBERS,
+	GATHER_COOLDOWN_SECONDS,
+	PROFESSION_TOOL_IDS,
 	pickWeightedLoot,
+	SOLO_STAMINA_COST,
+	SOLO_XP_HIT,
+	SOLO_XP_MISS,
 } from "./gather-math.js";
 
-export const SOLO_STAMINA_COST = 10;
-export const COOP_STAMINA_COST = 15;
-export const GATHER_COOLDOWN_SECONDS = 30;
-export const EXPEDITION_LOBBY_TTL_SECONDS = 25;
-export const EXPEDITION_MAX_MEMBERS = 4;
-export const SOLO_XP_MISS = 15;
-export const SOLO_XP_HIT = 20;
-export const COOP_BASE_XP = 25;
-export const COOP_EXTRA_MEMBER_XP = 5;
-
-const PROFESSION_TOOL_IDS: Record<
-	GatheringProfession,
-	ReadonlyArray<string>
-> = {
-	MINING: ["steel_pickaxe", "copper_pickaxe"],
-	FORAGING: ["steel_sickle", "copper_sickle"],
+export {
+	COOP_BASE_XP,
+	COOP_EXTRA_MEMBER_XP,
+	COOP_STAMINA_COST,
+	EXPEDITION_LOBBY_TTL_SECONDS,
+	EXPEDITION_MAX_MEMBERS,
+	GATHER_COOLDOWN_SECONDS,
+	SOLO_STAMINA_COST,
+	SOLO_XP_HIT,
+	SOLO_XP_MISS,
 };
 
 export type PrepareGatherResult =
@@ -191,20 +198,17 @@ export class GatherService {
 	): Promise<ExpeditionResolution> {
 		const members = await this.redis.getLobbyMembers(`lobby:${messageId}`);
 		const party = members.length > 0 ? [...members].sort() : [fallbackHostId];
-		const partySize = party.length;
-		const partyMultiplier = 1 + 0.25 * (partySize - 1);
-		const mode: GatherMode = partySize >= 2 ? "COOP" : "SOLO";
-		const xpGained = COOP_BASE_XP + COOP_EXTRA_MEMBER_XP * (partySize - 1);
+		const scaling = computeExpeditionScaling(party.length);
 
 		const results = await this.kysely.transaction(async (trx) => {
 			const settled: GatherLootResult[] = [];
 			for (const memberId of party) {
 				settled.push(
 					await this.commitMemberGather(trx, memberId, profession, {
-						mode,
+						mode: scaling.mode,
 						veinMultiplier: 1,
-						partyMultiplier,
-						xpGained,
+						partyMultiplier: scaling.partyMultiplier,
+						xpGained: scaling.xpGained,
 					}),
 				);
 			}
@@ -212,9 +216,9 @@ export class GatherService {
 		});
 
 		return {
-			partySize,
-			partyMultiplier,
-			rareTableUnlocked: partySize >= 2,
+			partySize: scaling.partySize,
+			partyMultiplier: scaling.partyMultiplier,
+			rareTableUnlocked: scaling.rareTableUnlocked,
 			results,
 		};
 	}
@@ -225,12 +229,12 @@ export class GatherService {
 		hitGlowingNode: boolean,
 	): Promise<GatherLootResult> {
 		return this.kysely.transaction((trx) =>
-			this.commitMemberGather(trx, userId, profession, {
-				mode: "SOLO",
-				veinMultiplier: hitGlowingNode ? 2 : 1,
-				partyMultiplier: 1,
-				xpGained: hitGlowingNode ? SOLO_XP_HIT : SOLO_XP_MISS,
-			}),
+			this.commitMemberGather(
+				trx,
+				userId,
+				profession,
+				computeSoloGatherParams(hitGlowingNode),
+			),
 		);
 	}
 
@@ -277,12 +281,16 @@ export class GatherService {
 				.where("user_inventory.user_id", "=", userId)
 				.where("user_inventory.item_id", "in", [...allowedToolIds])
 				.where("user_inventory.quantity", ">", 0)
-				.orderBy("items.tier", "desc")
+				// Canonical lock order: lock user_inventory rows by item_id ascending, then pick highest tier in JS.
+				.orderBy("user_inventory.item_id", "asc")
 				.forUpdate()
 				.execute(),
 		]);
 
-		const activeTool = ownedTools[0] ?? null;
+		const activeTool = ownedTools.reduce<(typeof ownedTools)[number] | null>(
+			(best, tool) => (!best || tool.tier > best.tier ? tool : best),
+			null,
+		);
 		const toolMultiplier = activeTool ? Number(activeTool.yield_multiplier) : 1;
 
 		const rolled = pickWeightedLoot(
@@ -301,14 +309,13 @@ export class GatherService {
 			toolMultiplier,
 		);
 
-		const [itemInfo] = await Promise.all([
-			trx
-				.selectFrom("items")
-				.select(["name"])
-				.where("id", "=", rolled.itemId)
-				.executeTakeFirstOrThrow(),
-			this.upsertInventoryItem(trx, userId, rolled.itemId, finalQty),
-		]);
+		const itemInfo = await trx
+			.selectFrom("items")
+			.select(["id", "name", "type", "max_durability"])
+			.where("id", "=", rolled.itemId)
+			.executeTakeFirstOrThrow();
+
+		await grantInventoryItem(trx, userId, itemInfo, finalQty);
 
 		const toolBroke = activeTool
 			? await this.consumeActiveTool(trx, userId, activeTool)
@@ -341,41 +348,6 @@ export class GatherService {
 			toolName: activeTool ? activeTool.name : null,
 			toolBroke,
 		};
-	}
-
-	private async upsertInventoryItem(
-		trx: Transaction<EmbervaleDatabase>,
-		userId: string,
-		itemId: string,
-		quantity: number,
-	): Promise<void> {
-		const existing = await trx
-			.selectFrom("user_inventory")
-			.select(["quantity"])
-			.where("user_id", "=", userId)
-			.where("item_id", "=", itemId)
-			.forUpdate()
-			.executeTakeFirst();
-
-		if (existing) {
-			await trx
-				.updateTable("user_inventory")
-				.set({ quantity: existing.quantity + quantity })
-				.where("user_id", "=", userId)
-				.where("item_id", "=", itemId)
-				.execute();
-			return;
-		}
-
-		await trx
-			.insertInto("user_inventory")
-			.values({
-				user_id: userId,
-				item_id: itemId,
-				quantity,
-				tool_durability: null,
-			})
-			.execute();
 	}
 
 	private async consumeActiveTool(
