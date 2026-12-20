@@ -10,6 +10,7 @@ import {
 import { ContractContributeDto } from "./contracts.dto.js";
 import { ContractAutocompleteInterceptor } from "./contracts.interceptor.js";
 import { ContractsService } from "./contracts.service.js";
+import { BLUEPRINT_SHARE_THRESHOLD } from "./contracts-math.js";
 
 const ContractsCommandGroup = createCommandGroupDecorator({
 	name: "contracts",
@@ -52,7 +53,7 @@ export class ContractsCommands {
 							);
 							const endsUnix = Math.floor(contract.endsAt.getTime() / 1000);
 							const bpText = contract.rewardBlueprintName
-								? ` + **${contract.rewardBlueprintName}** (>=5% or Top 3)`
+								? ` + **${contract.rewardBlueprintName}** (>=${Math.round(BLUEPRINT_SHARE_THRESHOLD * 100)}% or Top 3)`
 								: "";
 							return `**#${contract.id} — ${contract.title}**\nProgress: **${contract.currentQty}/${contract.targetQty}** (${pct}%) • Target: **${contract.targetItemName}**\nPool: **${contract.rewardCoinPool} Coins**${bpText}\nEnds <t:${endsUnix}:R>`;
 						})

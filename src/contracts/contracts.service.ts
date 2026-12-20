@@ -4,56 +4,21 @@ import {
 	type OnApplicationBootstrap,
 } from "@nestjs/common";
 import { Cron, CronExpression } from "@nestjs/schedule";
+import { grantInventoryItem } from "../database/inventory-grant.js";
 import { KyselyService } from "../database/kysely.service.js";
 import { UserRegistrationService } from "../economy/user-registration.service.js";
 import { RedisService } from "../redis/redis.service.js";
 import {
+	CONTRACT_DURATION_MS,
+	computeAcceptedContribution,
 	computeContractShareCoins,
 	isBlueprintEligible,
+	MAX_ACTIVE_CONTRACTS,
+	selectRotationTemplates,
 } from "./contracts-math.js";
 
-export const MAX_ACTIVE_CONTRACTS = 2;
-export const CONTRACT_DURATION_MS = 72 * 3_600_000;
+export { CONTRACT_DURATION_MS, MAX_ACTIVE_CONTRACTS };
 export const CONTRACT_ROTATION_LOCK_TTL_MS = 10_000;
-
-interface ContractTemplate {
-	title: string;
-	targetItemId: string;
-	targetQty: number;
-	rewardCoinPool: number;
-	rewardBlueprintItemId: string;
-}
-
-const CONTRACT_TEMPLATES: ReadonlyArray<ContractTemplate> = [
-	{
-		title: "Royal Foundry: 5,000 Steel Ingots",
-		targetItemId: "steel_ingot",
-		targetQty: 5_000,
-		rewardCoinPool: 50_000,
-		rewardBlueprintItemId: "bp_steel_pickaxe",
-	},
-	{
-		title: "Apothecary Guild: 2,000 Arcane Essence",
-		targetItemId: "arcane_essence",
-		targetQty: 2_000,
-		rewardCoinPool: 40_000,
-		rewardBlueprintItemId: "bp_sunfire_elixir",
-	},
-	{
-		title: "Frontier Rails: 3,000 Copper Ingots",
-		targetItemId: "copper_ingot",
-		targetQty: 3_000,
-		rewardCoinPool: 25_000,
-		rewardBlueprintItemId: "bp_steel_pickaxe",
-	},
-	{
-		title: "Sunlit Conservatory: 4,000 Sunleaf",
-		targetItemId: "sunleaf",
-		targetQty: 4_000,
-		rewardCoinPool: 20_000,
-		rewardBlueprintItemId: "bp_sunfire_elixir",
-	},
-];
 
 export interface ActiveContractView {
 	id: string;
@@ -143,12 +108,7 @@ export class ContractsService implements OnApplicationBootstrap {
 				}
 
 				const activeItemIds = new Set(active.map((a) => a.target_item_id));
-				const candidates = CONTRACT_TEMPLATES.filter(
-					(t) => !activeItemIds.has(t.targetItemId),
-				);
-				const toInsert = (
-					candidates.length >= needed ? candidates : CONTRACT_TEMPLATES
-				).slice(0, needed);
+				const toInsert = selectRotationTemplates(activeItemIds, needed);
 
 				const endsAt = new Date(now.getTime() + CONTRACT_DURATION_MS);
 				await trx
@@ -280,11 +240,11 @@ export class ContractsService implements OnApplicationBootstrap {
 				return { ok: false, reason: "EXPIRED" };
 			}
 
-			const remainingNeeded = Math.max(
-				0,
-				contract.target_qty - contract.current_qty,
+			const acceptedQty = computeAcceptedContribution(
+				quantity,
+				contract.current_qty,
+				contract.target_qty,
 			);
-			const acceptedQty = Math.min(quantity, remainingNeeded);
 			if (acceptedQty <= 0) {
 				return { ok: false, reason: "NOT_ACTIVE" };
 			}
@@ -405,6 +365,7 @@ export class ContractsService implements OnApplicationBootstrap {
 				.where("contract_contributions.user_id", "=", userId)
 				.where("contract_contributions.reward_claimed", "=", false)
 				.where("coop_contracts.status", "=", "COMPLETED")
+				.orderBy("coop_contracts.id", "asc")
 				.forUpdate()
 				.execute();
 
@@ -413,6 +374,7 @@ export class ContractsService implements OnApplicationBootstrap {
 			}
 
 			let totalCoins = 0;
+			const blueprintCounts = new Map<string, number>();
 			const summaries: ClaimedContractSummary[] = [];
 
 			for (const row of unclaimed) {
@@ -449,32 +411,10 @@ export class ContractsService implements OnApplicationBootstrap {
 					.execute();
 
 				if (getsBlueprint && row.reward_blueprint_item_id) {
-					const existingBp = await trx
-						.selectFrom("user_inventory")
-						.select(["quantity"])
-						.where("user_id", "=", userId)
-						.where("item_id", "=", row.reward_blueprint_item_id)
-						.forUpdate()
-						.executeTakeFirst();
-
-					if (existingBp) {
-						await trx
-							.updateTable("user_inventory")
-							.set({ quantity: existingBp.quantity + 1 })
-							.where("user_id", "=", userId)
-							.where("item_id", "=", row.reward_blueprint_item_id)
-							.execute();
-					} else {
-						await trx
-							.insertInto("user_inventory")
-							.values({
-								user_id: userId,
-								item_id: row.reward_blueprint_item_id,
-								quantity: 1,
-								tool_durability: null,
-							})
-							.execute();
-					}
+					blueprintCounts.set(
+						row.reward_blueprint_item_id,
+						(blueprintCounts.get(row.reward_blueprint_item_id) ?? 0) + 1,
+					);
 				}
 
 				summaries.push({
@@ -482,6 +422,17 @@ export class ContractsService implements OnApplicationBootstrap {
 					coins,
 					blueprintName: getsBlueprint ? row.blueprint_name : null,
 				});
+			}
+
+			// Canonical lock order: grant earned Blueprints sequentially sorted by item_id ascending.
+			const sortedBlueprintIds = [...blueprintCounts.keys()].sort();
+			for (const blueprintId of sortedBlueprintIds) {
+				await grantInventoryItem(
+					trx,
+					userId,
+					{ id: blueprintId, type: "BLUEPRINT", max_durability: null },
+					blueprintCounts.get(blueprintId) ?? 0,
+				);
 			}
 
 			await trx
